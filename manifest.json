@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.1.18.0",
+        "changelog": "Safe sync: a failing server or library keeps its last-known items instead of wiping every .strm (watch state and favorites preserved), stable paging, mass-removal guard and 2 h removal grace; incremental sync every 15 min with a full re-index every 6 h; instant updates between MergerFin servers (a server announces added/removed titles, peers fetch only those); the index file is rewritten only when it changes; unidentified remote movies get a TMDb lookup, manual identification and the remote poster (replaces external poster scripts); external subtitles of remote copies are now available and correctly timed; source server shown as a link button next to IMDb/TMDB; redesigned configuration page (FR/EN) with per-server status, quick/full sync, 'To identify' tab and a one-click update button.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/AL1X0/mergerfin/releases/download/plugin-v0.1.18/mergerfin_0.1.18.0.zip",
+        "checksum": "7d71b6a705337559be5717da6655928d",
+        "timestamp": "2026-11-29T17:32:02Z"
+      },
+      {
         "version": "0.1.17.0",
         "changelog": "Fix remote subtitle sync: subtitles of remote sources are now served by the remote server (correct track and timeline, instant once cached, fixes missing subtitles on injected versions); fix wrong subtitle/audio track on injected versions (container-order stream indexes); faster playback start on remote versions; security: /MergerFin/Stream requires auth for outside callers and redirect mode no longer exposes the remote API key.",
         "targetAbi": "12.4.0.0",
