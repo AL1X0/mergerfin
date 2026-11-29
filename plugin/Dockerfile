@@ -9,6 +9,6 @@ COPY . .
 RUN dotnet build Jellyfin.Plugin.MergerFin.csproj -c Release -o /out /p:JellyfinRefDir=/jellyfin-refs
 
 FROM scratch AS export
-COPY --from=builder /out/Jellyfin.Plugin.MergerFin.dll /MergerFin_0.1.18.0/Jellyfin.Plugin.MergerFin.dll
-COPY meta.json /MergerFin_0.1.18.0/meta.json
-COPY Images/thumb.png /MergerFin_0.1.18.0/thumb.png
+COPY --from=builder /out/Jellyfin.Plugin.MergerFin.dll /MergerFin_0.1.19.0/Jellyfin.Plugin.MergerFin.dll
+COPY meta.json /MergerFin_0.1.19.0/meta.json
+COPY Images/thumb.png /MergerFin_0.1.19.0/thumb.png
