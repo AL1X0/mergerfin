@@ -179,7 +179,7 @@
           <div class="mf-grid" style="margin-top:10px;">
             <div class="inputContainer">
               <label class="inputLabel inputLabelUnfocused" for="mfServerTagPrefix" data-t="prefix"></label>
-              <input id="mfServerTagPrefix" type="text" is="emby-input" placeholder="Source: " />
+              <input id="mfServerTagPrefix" type="text" is="emby-input" placeholder="Source : " />
             </div>
             <div class="inputContainer">
               <label class="inputLabel inputLabelUnfocused" for="mfLocalServerTag" data-t="localTag"></label>
@@ -292,7 +292,7 @@
         badgeBoth: ['Both', 'Les deux'],
         badgeNone: ['Nowhere', 'Nulle part'],
         badgeHelp: ['The button opens the title on that server.', 'La pastille ouvre la fiche sur le serveur de l’ami.'],
-        tags: ['Also add a “Source: …” tag (to filter by server)', 'Ajouter aussi un tag « Source: … » (pour filtrer par serveur)'],
+        tags: ['Also add a “Source : …” tag (to filter by server)', 'Ajouter aussi un tag « Source : … » (pour filtrer par serveur)'],
         prefix: ['Label prefix', 'Préfixe du libellé'],
         localTag: ['Tag for your own copies (optional)', 'Tag pour tes propres copies (facultatif)'],
         secSync: ['Synchronization', 'Synchronisation'],
@@ -612,7 +612,7 @@
           $('#mfEnableMultiVersion').checked = cfg.EnableMultiVersionInjection !== false;
           $('#mfBadgeMode').value = cfg.ServerBadgeMode || 'chip';
           $('#mfTagWithServerName').checked = cfg.TagItemsWithServerName !== false;
-          $('#mfServerTagPrefix').value = cfg.ServerTagPrefix != null ? cfg.ServerTagPrefix : 'Source: ';
+          $('#mfServerTagPrefix').value = cfg.ServerTagPrefix != null ? cfg.ServerTagPrefix : 'Source : ';
           $('#mfLocalServerTag').value = cfg.LocalServerTag || '';
           $('#mfAnnounce').checked = cfg.AnnounceChangesToPeers !== false;
           $('#mfSyncWatchState').checked = cfg.SyncWatchStateToUpstreams !== false;

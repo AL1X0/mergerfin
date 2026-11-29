@@ -12,5 +12,6 @@
   "autoUpdate": false,
   "assemblies": [
     "Jellyfin.Plugin.MergerFin.dll"
-  ]
+  ],
+  "imagePath": "thumb.png"
 }

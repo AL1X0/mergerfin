@@ -128,6 +128,14 @@ var t2 = File.GetLastWriteTimeUtc(file);
 store2.ReplaceAll(prev100.Take(6).ToList());
 Check(File.GetLastWriteTimeUtc(file) == t2 && store2.GetAllSources().Count == 6, "index : rechargé au démarrage sans réécriture");
 
+// 11. old "Source: Alix" tags are recognized as ours once the prefix is "Source : "
+var managed = typeof(CatalogSyncService).GetMethod("IsMergerFinManagedTag", BindingFlags.NonPublic | BindingFlags.Static)!;
+var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Alix", "Antho" };
+Check((bool)managed.Invoke(null, ["Source: Alix", "Source : ", names])!, "tags : ancien « Source: Alix » remplacé");
+Check((bool)managed.Invoke(null, ["Source : Antho", "Source : ", names])!, "tags : nouveau « Source : Antho » reconnu");
+Check(!(bool)managed.Invoke(null, ["blender", "Source : ", names])!, "tags : les tags normaux ne sont pas touchés");
+Check(!(bool)managed.Invoke(null, ["Open Source: Alixir", "Source : ", names])!, "tags : un tag qui ressemble n'est pas touché");
+
 Console.WriteLine(fails == 0 ? "\nTOUT EST BON" : $"\n{fails} ÉCHEC(S)");
 return fails;
 

@@ -20,6 +20,45 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         : base(applicationPaths, xmlSerializer)
     {
         Instance = this;
+        EnsurePluginImage();
+    }
+
+    /// <summary>File name of the plugin image, next to the DLL (meta.json "imagePath").</summary>
+    public const string ImageFileName = "thumb.png";
+
+    /// <summary>
+    /// Writes the plugin image next to the DLL when it is missing (manual installs that only copied the DLL),
+    /// so Dashboard -> Plugins shows the MergerFin image instead of a blank card.
+    /// </summary>
+    private void EnsurePluginImage()
+    {
+        try
+        {
+            var dir = System.IO.Path.GetDirectoryName(AssemblyFilePath);
+            if (string.IsNullOrEmpty(dir))
+            {
+                return;
+            }
+
+            var target = System.IO.Path.Combine(dir, ImageFileName);
+            if (System.IO.File.Exists(target))
+            {
+                return;
+            }
+
+            using var res = GetType().Assembly.GetManifestResourceStream(GetType().Namespace + ".Images." + ImageFileName);
+            if (res == null)
+            {
+                return;
+            }
+
+            using var file = System.IO.File.Create(target);
+            res.CopyTo(file);
+        }
+        catch
+        {
+            // Read-only plugin folder: the image is cosmetic, never block loading.
+        }
     }
 
     public static Plugin? Instance { get; private set; }
@@ -38,6 +77,10 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             new PluginPageInfo
             {
                 Name = Name,
+                DisplayName = "MergerFin",
+                // Listed in the dashboard menu under Plugins, with its own icon (Material icon name).
+                EnableInMainMenu = true,
+                MenuIcon = "call_merge",
                 EmbeddedResourcePath = string.Format(
                     CultureInfo.InvariantCulture,
                     "{0}.Configuration.configPage.html",

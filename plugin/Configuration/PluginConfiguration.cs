@@ -55,10 +55,10 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool ShowServerInTagline { get; set; } = true;
 
     /// <summary>
-    /// Optional prefix prepended to server origin tags (e.g. "Source: " -> "Source: BelkaFlix").
+    /// Optional prefix prepended to server origin tags (e.g. "Source : " -> "Source : BelkaFlix").
     /// Leave empty to use the server display name directly.
     /// </summary>
-    public string ServerTagPrefix { get; set; } = "Source: ";
+    public string ServerTagPrefix { get; set; } = "Source : ";
 
     /// <summary>
     /// Optional tag added to movies and series that also exist as real local files (non-.strm),

@@ -1460,8 +1460,27 @@ public class CatalogSyncService
             return true;
         }
 
+        // Tags written with an earlier prefix ("Source: Alix" before "Source : Alix", or a renamed prefix):
+        // compare without spaces so the old spelling is replaced instead of piling up next to the new one.
+        var compact = RemoveSpaces(trimmed);
+        foreach (var name in knownManagedRawNames)
+        {
+            var n = RemoveSpaces(name);
+            if (compact.EndsWith(n, StringComparison.OrdinalIgnoreCase))
+            {
+                var head = compact[..^n.Length];
+                if (head.Equals(RemoveSpaces(prefix), StringComparison.OrdinalIgnoreCase) ||
+                    head.Equals("source:", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
         return false;
     }
+
+    private static string RemoveSpaces(string s) => string.Concat((s ?? string.Empty).Where(c => !char.IsWhiteSpace(c)));
 
     private static bool TagsAreEqual(string[] existing, List<string> next)
     {

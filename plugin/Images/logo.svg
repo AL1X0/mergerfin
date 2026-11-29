@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#16213a"/>
+    </linearGradient>
+    <linearGradient id="jf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#AA5CC3"/>
+      <stop offset="1" stop-color="#00A4DC"/>
+    </linearGradient>
+    <linearGradient id="jfs" gradientUnits="userSpaceOnUse" x1="440" y1="80" x2="840" y2="320">
+      <stop offset="0" stop-color="#AA5CC3"/>
+      <stop offset="1" stop-color="#00A4DC"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#00A4DC" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#00A4DC" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#bg)"/>
+  <circle cx="640" cy="250" r="260" fill="url(#glow)"/>
+
+  <!-- three servers flowing into one -->
+  <g fill="none" stroke="url(#jfs)" stroke-width="30" stroke-linecap="round">
+    <path d="M470 110 C470 220 640 210 640 300"/>
+    <path d="M810 110 C810 220 640 210 640 300"/>
+    <path d="M640 110 L640 300"/>
+  </g>
+  <g fill="url(#jf)">
+    <circle cx="470" cy="110" r="34"/>
+    <circle cx="640" cy="110" r="34"/>
+    <circle cx="810" cy="110" r="34"/>
+  </g>
+  <!-- the merged library: rounded square with a play triangle -->
+  <rect x="555" y="295" width="170" height="170" rx="40" fill="url(#jf)"/>
+  <path d="M615 335 L615 425 L690 380 Z" fill="#ffffff"/>
+
+  <text x="640" y="585" text-anchor="middle" font-family="Noto Sans, DejaVu Sans, sans-serif" font-weight="700" font-size="104" fill="#ffffff">Merger<tspan fill="url(#jf)">Fin</tspan></text>
+  <text x="640" y="650" text-anchor="middle" font-family="Noto Sans, DejaVu Sans, sans-serif" font-size="38" fill="#9fb3c8">Your friends' Jellyfin servers, in yours</text>
+</svg>

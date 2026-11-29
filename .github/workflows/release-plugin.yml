@@ -69,7 +69,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           mkdir -p dist
-          (cd "plugin-export/MergerFin_${VERSION}" && zip -9 "../../dist/mergerfin_${VERSION}.zip" Jellyfin.Plugin.MergerFin.dll meta.json)
+          (cd "plugin-export/MergerFin_${VERSION}" && zip -9 "../../dist/mergerfin_${VERSION}.zip" Jellyfin.Plugin.MergerFin.dll meta.json thumb.png)
           CHECKSUM="$(md5sum "dist/mergerfin_${VERSION}.zip" | awk '{print $1}')"
           echo "checksum=$CHECKSUM" >> "$GITHUB_OUTPUT"
           echo "Packaged dist/mergerfin_${VERSION}.zip (MD5: $CHECKSUM)"
