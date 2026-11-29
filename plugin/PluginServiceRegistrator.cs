@@ -18,11 +18,14 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddSingleton<UpstreamClient>();
         serviceCollection.AddSingleton<RemoteCatalogStore>();
+        serviceCollection.AddSingleton<MovieIdentifier>();
         serviceCollection.AddSingleton<CatalogSyncService>();
+        serviceCollection.AddSingleton<UpdateService>();
         serviceCollection.AddSingleton<RemoteSubtitleProxy>();
         serviceCollection.AddSingleton<PlaybackInfoFixFilter>();
         serviceCollection.AddSingleton<IMediaSourceProvider, MergerFinMediaSourceProvider>();
         serviceCollection.AddHostedService<WatchStateSyncService>();
+        serviceCollection.AddHostedService<PeerAnnounceService>();
         serviceCollection.PostConfigure<MvcOptions>(options =>
         {
             options.Filters.AddService<PlaybackInfoFixFilter>();

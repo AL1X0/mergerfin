@@ -10,3 +10,7 @@ Thumbs.db
 plugin/dist/
 plugin/bin/
 plugin/obj/
+
+# local build output / test screenshots
+/dist/
+tests/e2e/*.png

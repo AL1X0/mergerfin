@@ -278,7 +278,8 @@ public class UpstreamClient
         RemoteServerConfig srv,
         string[] itemTypes,
         CancellationToken ct,
-        string? parentId = null)
+        string? parentId = null,
+        DateTime? minDateLastSaved = null)
     {
         var baseUrl = srv.BaseUrl.Trim().TrimEnd('/');
         var apiKey = srv.GetEffectiveApiKey();
@@ -294,9 +295,21 @@ public class UpstreamClient
             : $"&ParentId={Uri.EscapeDataString(parentId.Trim())}";
         const string fields = "ProviderIds,MediaSources,MediaStreams,ProductionYear,Path";
 
+        // Incremental mode: only items added or re-saved on the remote since that date (remote clock).
+        var sinceParam = minDateLastSaved.HasValue
+            ? "&MinDateLastSaved=" + Uri.EscapeDataString(minDateLastSaved.Value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture))
+            : string.Empty;
+
+        // A stable sort is mandatory for StartIndex paging: without it the server order is undefined and
+        // items can be skipped or repeated between pages, which made random .strm files disappear.
+        // Oldest first also means items added on the remote during the sync land on the last page
+        // instead of shifting the offsets of pages already fetched.
+        const string sort = "&SortBy=DateCreated,SortName,ProductionYear&SortOrder=Ascending";
+        var lastReportedTotal = 0;
+
         while (true)
         {
-            var url = $"{baseUrl}/Items?Recursive=true{parentParam}&IncludeItemTypes={typesParam}&CollapseBoxSetItems=false&Fields={fields}&StartIndex={startIndex}&Limit={pageSize}";
+            var url = $"{baseUrl}/Items?Recursive=true{parentParam}&IncludeItemTypes={typesParam}&CollapseBoxSetItems=false&Fields={fields}{sort}{sinceParam}&EnableImageTypes=Primary&StartIndex={startIndex}&Limit={pageSize}";
 
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.TryAddWithoutValidation("Authorization", BuildMediaBrowserHeader(apiKey));
@@ -312,6 +325,11 @@ public class UpstreamClient
                 break;
             }
 
+            if (page.TotalRecordCount > 0)
+            {
+                lastReportedTotal = page.TotalRecordCount;
+            }
+
             all.AddRange(page.Items);
             startIndex += page.Items.Count;
             if (page.TotalRecordCount > 0 && all.Count >= page.TotalRecordCount)
@@ -325,7 +343,88 @@ public class UpstreamClient
             }
         }
 
-        return all;
+        // Drop duplicates (remote changes during paging can repeat an item across pages).
+        var distinct = all
+            .Where(i => !string.IsNullOrWhiteSpace(i.Id))
+            .GroupBy(i => i.Id, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .ToList();
+
+        // Never hand back a partial listing as if it were complete: the caller would delete
+        // every .strm missing from it. Throwing makes the sync keep the last-known items instead.
+        // A small tolerance absorbs items deleted on the remote while paging.
+        if (lastReportedTotal > 0 && distinct.Count < lastReportedTotal - Math.Max(5, lastReportedTotal / 100))
+        {
+            throw new InvalidDataException(
+                $"Incomplete listing from {srv.Name}: got {distinct.Count} of {lastReportedTotal} items");
+        }
+
+        return distinct;
+    }
+
+    /// <summary>
+    /// The remote server's Jellyfin SystemId (GET /System/Info/Public, no auth needed).
+    /// </summary>
+    public async Task<string> FetchSystemIdAsync(RemoteServerConfig srv, CancellationToken ct)
+    {
+        var client = _httpClientFactory.CreateClient("MergerFin");
+        client.Timeout = TimeSpan.FromSeconds(10);
+        using var resp = await client.GetAsync($"{srv.BaseUrl.Trim().TrimEnd('/')}/System/Info/Public", ct).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        return doc.RootElement.TryGetProperty("Id", out var id) ? id.GetString() ?? string.Empty : string.Empty;
+    }
+
+    /// <summary>
+    /// Tells a peer MergerFin server which local items changed. Returns null when the peer does not support
+    /// announcements (older MergerFin or no MergerFin: HTTP 404), true when accepted.
+    /// </summary>
+    public async Task<bool?> AnnounceAsync(RemoteServerConfig srv, PeerAnnouncement announcement, CancellationToken ct)
+    {
+        var client = _httpClientFactory.CreateClient("MergerFin");
+        client.Timeout = TimeSpan.FromSeconds(10);
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{srv.BaseUrl.Trim().TrimEnd('/')}/MergerFin/Peer/Announce")
+        {
+            Content = new StringContent(JsonSerializer.Serialize(announcement), Encoding.UTF8, "application/json")
+        };
+        req.Headers.TryAddWithoutValidation("Authorization", BuildMediaBrowserHeader(srv.GetEffectiveApiKey()));
+        using var resp = await client.SendAsync(req, ct).ConfigureAwait(false);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        resp.EnsureSuccessStatusCode();
+        return true;
+    }
+
+    /// <summary>
+    /// Downloads the remote item's Primary image (poster) to <paramref name="destPath"/>. False when it has none.
+    /// </summary>
+    public async Task<bool> DownloadPrimaryImageAsync(RemoteServerConfig srv, string remoteItemId, string destPath, CancellationToken ct)
+    {
+        var client = _httpClientFactory.CreateClient("MergerFin");
+        client.Timeout = TimeSpan.FromSeconds(30);
+        using var req = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"{srv.BaseUrl.Trim().TrimEnd('/')}/Items/{Uri.EscapeDataString(remoteItemId)}/Images/Primary?maxWidth=1000&quality=90&format=Jpg");
+        req.Headers.TryAddWithoutValidation("Authorization", BuildMediaBrowserHeader(srv.GetEffectiveApiKey()));
+        using var resp = await client.SendAsync(req, ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+        {
+            return false;
+        }
+
+        var bytes = await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        if (bytes.Length < 1024)
+        {
+            return false;
+        }
+
+        var tmp = destPath + ".tmp";
+        await File.WriteAllBytesAsync(tmp, bytes, ct).ConfigureAwait(false);
+        File.Move(tmp, destPath, overwrite: true);
+        return true;
     }
 
     /// <summary>

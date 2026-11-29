@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.MergerFin.Models;
+using ConfigurationServer = Jellyfin.Plugin.MergerFin.Configuration.RemoteServerConfig;
 using Jellyfin.Plugin.MergerFin.Services;
 using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Authorization;
@@ -27,6 +28,8 @@ public class MergerFinController : ControllerBase
     private readonly CatalogSyncService _syncService;
     private readonly IUserManager _userManager;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly MovieIdentifier _identifier;
+    private readonly UpdateService _updates;
     private readonly ILogger<MergerFinController> _logger;
 
     public MergerFinController(
@@ -35,6 +38,8 @@ public class MergerFinController : ControllerBase
         CatalogSyncService syncService,
         IUserManager userManager,
         IHttpClientFactory httpClientFactory,
+        MovieIdentifier identifier,
+        UpdateService updates,
         ILogger<MergerFinController> logger)
     {
         _client = client;
@@ -42,6 +47,8 @@ public class MergerFinController : ControllerBase
         _syncService = syncService;
         _userManager = userManager;
         _httpClientFactory = httpClientFactory;
+        _identifier = identifier;
+        _updates = updates;
         _logger = logger;
     }
 
@@ -91,44 +98,152 @@ public class MergerFinController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Starts a sync in the background. mode = "quick" (incremental, full where due; default),
+    /// "full" (re-index every server) or "local" (re-apply the catalog to the local library only).
+    /// </summary>
     [HttpPost("Sync")]
     [Authorize(Policy = "RequiresElevation")]
-    public ActionResult TriggerSync()
+    public ActionResult TriggerSync([FromQuery] string? mode = null)
     {
-        if (_syncService.IsRunning)
+        var request = (mode ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            return Ok(new { started = false, running = true, message = "Sync already in progress." });
-        }
+            "full" => SyncRequest.Full(),
+            "local" => SyncRequest.LocalOnly(),
+            _ => SyncRequest.Auto()
+        };
 
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await _syncService.SyncAllAsync(null, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "MergerFin background sync failed");
-            }
-        });
-
-        return Accepted(new { started = true, message = "Sync started." });
+        var wasRunning = _syncService.IsRunning;
+        _syncService.Enqueue(request);
+        return Accepted(new { started = true, queued = wasRunning, message = wasRunning ? "Queued after the current sync." : "Sync started." });
     }
 
     [HttpGet("Status")]
     [Authorize(Policy = "RequiresElevation")]
     public ActionResult<PluginStatusResponse> GetStatus()
     {
+        var cfg = Plugin.Instance?.Configuration;
         var (total, movies, episodes, lastSyncUtc, lastError) = _store.GetStats();
-        return Ok(new PluginStatusResponse
+        var (lastRunUtc, lastMode) = _store.GetRunInfo();
+        var countByServer = _store.GetAllSources()
+            .Where(s => s.MissingSinceUtc == null)
+            .GroupBy(s => s.ServerId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
+        var response = new PluginStatusResponse
         {
             Running = _syncService.IsRunning,
             TotalSources = total,
             Movies = movies,
             Episodes = episodes,
-            LastSyncUtc = lastSyncUtc == default ? null : lastSyncUtc,
-            LastError = lastError
-        });
+            LastSyncUtc = lastRunUtc ?? (lastSyncUtc == default ? null : lastSyncUtc),
+            LastChangeUtc = _store.LastChangeUtc == default ? null : _store.LastChangeUtc,
+            LastError = lastError,
+            LastMode = lastMode,
+            Version = UpdateService.CurrentVersion.ToString(),
+            Unidentified = _identifier.Unresolved.Count
+        };
+
+        foreach (var srv in cfg?.Servers ?? [])
+        {
+            var st = _store.GetServerState(srv.Id);
+            response.Servers.Add(new ServerStatusInfo
+            {
+                Id = srv.Id,
+                Name = srv.Name,
+                Enabled = srv.Enabled,
+                Online = st.Online,
+                Items = countByServer.TryGetValue(srv.Id, out var n) ? n : 0,
+                LastSuccessUtc = st.LastSuccessUtc,
+                LastFullUtc = st.LastFullUtc,
+                LastMode = st.LastMode,
+                LastError = st.LastError,
+                PeerPush = st.PeerPush,
+                LastAnnounceUtc = st.LastAnnounceReceivedUtc
+            });
+        }
+
+        return Ok(response);
+    }
+
+    /// <summary>
+    /// Called by a peer MergerFin server when movies/episodes were added, re-identified or removed on it.
+    /// Requires that peer's admin API key for this server (the same trust it already needs to sync).
+    /// Only the announcing server is re-fetched, incrementally.
+    /// </summary>
+    [HttpPost("Peer/Announce")]
+    [Authorize(Policy = "RequiresElevation")]
+    public async Task<ActionResult> PeerAnnounce([FromBody] PeerAnnouncement announcement, CancellationToken ct)
+    {
+        var cfg = Plugin.Instance?.Configuration;
+        if (cfg == null || string.IsNullOrWhiteSpace(announcement?.SenderSystemId))
+        {
+            return BadRequest(new { error = "senderSystemId is required." });
+        }
+
+        var srv = FindServerBySystemId(cfg, announcement.SenderSystemId);
+        if (srv == null)
+        {
+            // Not learned yet (no full sync since this server was added): ask the configured servers who they are.
+            foreach (var candidate in cfg.Servers.Where(s => s.Enabled && string.IsNullOrWhiteSpace(_store.GetServerState(s.Id).RemoteSystemId)))
+            {
+                try
+                {
+                    _store.GetServerState(candidate.Id).RemoteSystemId = await _client.FetchSystemIdAsync(candidate, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "MergerFin could not read the SystemId of {Server}", candidate.Name);
+                }
+            }
+
+            srv = FindServerBySystemId(cfg, announcement.SenderSystemId);
+        }
+
+        if (srv == null)
+        {
+            _logger.LogInformation("MergerFin ignored an announcement from unknown server '{Name}' ({Id})", announcement.SenderName, announcement.SenderSystemId);
+            return NotFound(new { error = "This server is not configured as a MergerFin source here." });
+        }
+
+        var state = _store.GetServerState(srv.Id);
+        state.LastAnnounceReceivedUtc = DateTime.UtcNow;
+        state.PeerPush ??= true;
+        _logger.LogInformation(
+            "MergerFin: {Server} announced {Changed} new/updated and {Removed} removed item(s)",
+            srv.Name, announcement.Changed.Count, announcement.Removed.Count);
+
+        _syncService.Enqueue(SyncRequest.ForServer(srv.Id, announcement.Removed));
+        return Accepted(new { accepted = true, server = srv.Name });
+    }
+
+    private ConfigurationServer? FindServerBySystemId(Configuration.PluginConfiguration cfg, string systemId)
+    {
+        return cfg.Servers.FirstOrDefault(s =>
+            s.Enabled &&
+            string.Equals(_store.GetServerState(s.Id).RemoteSystemId, systemId.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    [HttpGet("Update")]
+    [Authorize(Policy = "RequiresElevation")]
+    public async Task<ActionResult<UpdateInfoResponse>> CheckUpdate([FromQuery] bool force = false, CancellationToken ct = default)
+    {
+        return Ok(await _updates.CheckAsync(force, ct).ConfigureAwait(false));
+    }
+
+    [HttpPost("Update")]
+    [Authorize(Policy = "RequiresElevation")]
+    public async Task<ActionResult<UpdateInfoResponse>> InstallUpdate(CancellationToken ct)
+    {
+        return Ok(await _updates.InstallAsync(ct).ConfigureAwait(false));
+    }
+
+    /// <summary>Remote movies MergerFin could not identify (to fix by hand in the configuration page).</summary>
+    [HttpGet("Unidentified")]
+    [Authorize(Policy = "RequiresElevation")]
+    public ActionResult<System.Collections.Generic.List<UnidentifiedMovieInfo>> GetUnidentified()
+    {
+        return Ok(_identifier.Unresolved);
     }
 
     [HttpGet("Stream/{sourceId}")]

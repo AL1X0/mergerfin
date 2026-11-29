@@ -19,6 +19,10 @@ public class RemoteCatalogStore
 {
     private readonly object _lock = new();
     private readonly string _snapshotPath;
+    private readonly string _statePath;
+    private string _savedContentHash = string.Empty;
+    private DateTime _lastChangeUtc;
+    private SyncStateFile _state = new();
     private readonly ILogger<RemoteCatalogStore> _logger;
 
     private Dictionary<string, IndexedRemoteSource> _bySourceId = new(StringComparer.OrdinalIgnoreCase);
@@ -34,8 +38,14 @@ public class RemoteCatalogStore
         var dir = Path.Combine(appPaths.DataPath, "mergerfin");
         Directory.CreateDirectory(dir);
         _snapshotPath = Path.Combine(dir, "catalog-index.json");
+        _statePath = Path.Combine(dir, "sync-state.json");
+        DataDirectory = dir;
+        LoadStateFromDisk();
         LoadFromDisk();
     }
+
+    /// <summary>MergerFin's own data folder (data/mergerfin).</summary>
+    public string DataDirectory { get; }
 
     public static string DeterministicSourceId(string serverId, string remoteMediaSourceId)
     {
@@ -111,7 +121,7 @@ public class RemoteCatalogStore
         return keys;
     }
 
-    public void ReplaceAll(List<IndexedRemoteSource> sources, string lastError = "")
+    public void ReplaceAll(List<IndexedRemoteSource> sources, string lastError = "", bool persist = true)
     {
         var byId = new Dictionary<string, IndexedRemoteSource>(StringComparer.OrdinalIgnoreCase);
         var byKey = new Dictionary<string, List<IndexedRemoteSource>>(StringComparer.OrdinalIgnoreCase);
@@ -170,12 +180,160 @@ public class RemoteCatalogStore
             _lastError = lastError;
         }
 
+        // Rewrite the index only when its content really changed: readers (e.g. a request app watching the
+        // file's date/size) then know that a new file means new content, and a 10+ MB file is not rewritten
+        // every 30 minutes for nothing. Sorted so that the same content always serializes the same way.
+        var ordered = sources.OrderBy(x => x.SourceId, StringComparer.Ordinal).ToList();
+        var contentJson = JsonSerializer.Serialize(new { LastError = lastError, Sources = ordered });
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(contentJson)));
+        lock (_lock)
+        {
+            if (string.Equals(hash, _savedContentHash, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _savedContentHash = hash;
+            _lastChangeUtc = now;
+        }
+
+        if (!persist)
+        {
+            return;
+        }
+
         SaveToDisk(new RemoteCatalogSnapshot
         {
             LastSyncUtc = now,
             LastError = lastError,
-            Sources = sources
+            Sources = ordered
         });
+    }
+
+    /// <summary>When the catalog content last changed (also the LastSyncUtc written in the index file).</summary>
+    public DateTime LastChangeUtc
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _lastChangeUtc;
+            }
+        }
+    }
+
+    /// <summary>Links to the item on each remote server: (ServerId, ServerName, remote item id).</summary>
+    public List<(string ServerId, string ServerName, string RemoteItemId)> FindRemoteItemLinks(string itemType, IDictionary<string, string>? providerIds)
+    {
+        var result = new List<(string, string, string)>();
+        var seenServers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (string.Equals(itemType, "Series", StringComparison.OrdinalIgnoreCase))
+        {
+            var keys = BuildSeriesLookupKeys(providerIds);
+            lock (_lock)
+            {
+                foreach (var k in keys)
+                {
+                    if (!_bySeriesKey.TryGetValue(k, out var list))
+                    {
+                        continue;
+                    }
+
+                    foreach (var s in list)
+                    {
+                        if (!string.IsNullOrWhiteSpace(s.RemoteSeriesId) && seenServers.Add(s.ServerId))
+                        {
+                            result.Add((s.ServerId, s.ServerName, s.RemoteSeriesId));
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        foreach (var s in FindMatches("Movie", providerIds))
+        {
+            if (seenServers.Add(s.ServerId))
+            {
+                result.Add((s.ServerId, s.ServerName, s.RemoteItemId));
+            }
+        }
+
+        return result;
+    }
+
+    // ----- sync bookkeeping (sync-state.json) -----
+
+    public ServerSyncState GetServerState(string serverId)
+    {
+        lock (_lock)
+        {
+            if (!_state.Servers.TryGetValue(serverId, out var st))
+            {
+                st = new ServerSyncState();
+                _state.Servers[serverId] = st;
+            }
+
+            return st;
+        }
+    }
+
+    public (DateTime? LastRunUtc, string LastMode) GetRunInfo()
+    {
+        lock (_lock)
+        {
+            return (_state.LastRunUtc, _state.LastMode);
+        }
+    }
+
+    public void SetRunInfo(DateTime runUtc, string mode)
+    {
+        lock (_lock)
+        {
+            _state.LastRunUtc = runUtc;
+            _state.LastMode = mode;
+        }
+    }
+
+    public void SaveState()
+    {
+        try
+        {
+            string json;
+            lock (_lock)
+            {
+                json = JsonSerializer.Serialize(_state);
+            }
+
+            var tmp = _statePath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, _statePath, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "MergerFin failed to save sync state to {Path}", _statePath);
+        }
+    }
+
+    private void LoadStateFromDisk()
+    {
+        try
+        {
+            if (File.Exists(_statePath))
+            {
+                var st = JsonSerializer.Deserialize<SyncStateFile>(File.ReadAllText(_statePath));
+                if (st != null)
+                {
+                    _state = st;
+                    _state.Servers = new Dictionary<string, ServerSyncState>(_state.Servers ?? [], StringComparer.OrdinalIgnoreCase);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "MergerFin failed to load sync state from {Path}", _statePath);
+        }
     }
 
     public List<string> FindServerNamesForMovie(IDictionary<string, string>? providerIds)
@@ -247,6 +405,17 @@ public class RemoteCatalogStore
         }
 
         return names;
+    }
+
+    /// <summary>
+    /// Snapshot of every indexed source (used by the sync to keep last-known items of failing servers).
+    /// </summary>
+    public List<IndexedRemoteSource> GetAllSources()
+    {
+        lock (_lock)
+        {
+            return _bySourceId.Values.ToList();
+        }
     }
 
     public IndexedRemoteSource? GetBySourceId(string sourceId)
@@ -323,10 +492,12 @@ public class RemoteCatalogStore
             var snap = JsonSerializer.Deserialize<RemoteCatalogSnapshot>(json);
             if (snap != null && snap.Sources.Count > 0)
             {
-                ReplaceAll(snap.Sources, snap.LastError);
+                // Loading only: no rewrite of the file we just read.
+                ReplaceAll(snap.Sources, snap.LastError, persist: false);
                 lock (_lock)
                 {
-                    _lastSyncUtc = snap.LastSyncUtc;
+                    _lastSyncUtc = _state.LastRunUtc ?? snap.LastSyncUtc;
+                    _lastChangeUtc = snap.LastSyncUtc;
                 }
             }
         }

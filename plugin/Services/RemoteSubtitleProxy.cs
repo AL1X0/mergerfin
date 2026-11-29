@@ -199,7 +199,9 @@ public partial class RemoteSubtitleProxy
                 return null;
             }
 
-            remoteIndex = MergerFinMediaSourceProvider.MapEmbeddedPositionToRemoteIndex(src, clientIndex, "Subtitle");
+            remoteIndex = clientIndex >= MergerFinMediaSourceProvider.ExternalSubtitleIndexBase
+                ? MergerFinMediaSourceProvider.MapExternalSubtitleIndex(src, clientIndex)
+                : MergerFinMediaSourceProvider.MapEmbeddedPositionToRemoteIndex(src, clientIndex, "Subtitle");
         }
         else
         {
@@ -223,7 +225,12 @@ public partial class RemoteSubtitleProxy
             }
 
             var localStreams = _mediaSourceManager.GetMediaStreams(msGuid);
-            if (localStreams.Count == 0)
+            if (clientIndex >= MergerFinMediaSourceProvider.ExternalSubtitleIndexBase)
+            {
+                // One of the friend's external subtitles (see BuildExternalSubtitleStreams).
+                remoteIndex = MergerFinMediaSourceProvider.MapExternalSubtitleIndex(src, clientIndex);
+            }
+            else if (localStreams.Count == 0)
             {
                 // Never probed locally: the client saw our catalog-built streams (container positions).
                 remoteIndex = MergerFinMediaSourceProvider.MapEmbeddedPositionToRemoteIndex(src, clientIndex, "Subtitle");

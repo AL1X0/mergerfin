@@ -48,6 +48,33 @@ public class IndexedRemoteSource
 
     public string RemoteLibraryName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Remote series ItemId (episodes only), used to link the series page on the remote server.
+    /// </summary>
+    public string RemoteSeriesId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// True when <see cref="ProviderIds"/> were not provided by the remote server but guessed by MergerFin
+    /// (title search or manual override) for a movie the remote server never identified.
+    /// </summary>
+    public bool ProviderIdsGuessed { get; set; }
+
+    /// <summary>True when the remote item has a Primary image (poster) that can be reused.</summary>
+    public bool HasRemotePoster { get; set; }
+
+    /// <summary>
+    /// Clean title/year used for the .strm folder of a movie identified by MergerFin (see <see cref="ProviderIdsGuessed"/>).
+    /// </summary>
+    public string ResolvedTitle { get; set; } = string.Empty;
+
+    public int? ResolvedYear { get; set; }
+
+    /// <summary>
+    /// Set when the item vanished from its remote server but is kept during the removal grace period
+    /// (see <c>PluginConfiguration.RemovalGraceHours</c>). Null for items seen in the latest sync.
+    /// </summary>
+    public DateTime? MissingSinceUtc { get; set; }
+
     public List<IndexedMediaStream> Streams { get; set; } = [];
 }
 
@@ -187,6 +214,165 @@ public class PluginStatusResponse
 
     [JsonPropertyName("lastError")]
     public string LastError { get; set; } = string.Empty;
+
+    [JsonPropertyName("lastMode")]
+    public string LastMode { get; set; } = string.Empty;
+
+    [JsonPropertyName("lastChangeUtc")]
+    public DateTime? LastChangeUtc { get; set; }
+
+    [JsonPropertyName("version")]
+    public string Version { get; set; } = string.Empty;
+
+    [JsonPropertyName("unidentified")]
+    public int Unidentified { get; set; }
+
+    [JsonPropertyName("servers")]
+    public List<ServerStatusInfo> Servers { get; set; } = [];
+}
+
+public class ServerStatusInfo
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    [JsonPropertyName("online")]
+    public bool? Online { get; set; }
+
+    [JsonPropertyName("items")]
+    public int Items { get; set; }
+
+    [JsonPropertyName("lastSuccessUtc")]
+    public DateTime? LastSuccessUtc { get; set; }
+
+    [JsonPropertyName("lastFullUtc")]
+    public DateTime? LastFullUtc { get; set; }
+
+    [JsonPropertyName("lastMode")]
+    public string LastMode { get; set; } = string.Empty;
+
+    [JsonPropertyName("lastError")]
+    public string LastError { get; set; } = string.Empty;
+
+    [JsonPropertyName("peerPush")]
+    public bool? PeerPush { get; set; }
+
+    [JsonPropertyName("lastAnnounceUtc")]
+    public DateTime? LastAnnounceUtc { get; set; }
+}
+
+/// <summary>
+/// Per remote server sync bookkeeping, persisted in data/mergerfin/sync-state.json (not in the catalog index,
+/// so it never causes the index to be rewritten).
+/// </summary>
+public class ServerSyncState
+{
+    public DateTime? LastFullUtc { get; set; }
+
+    /// <summary>Local time at which the last successful fetch (full or incremental) started.</summary>
+    public DateTime? LastFetchStartUtc { get; set; }
+
+    public DateTime? LastSuccessUtc { get; set; }
+
+    public DateTime? LastAttemptUtc { get; set; }
+
+    public bool? Online { get; set; }
+
+    public string LastMode { get; set; } = string.Empty;
+
+    public string LastError { get; set; } = string.Empty;
+
+    /// <summary>Jellyfin SystemId of the remote server (identifies it when it announces changes).</summary>
+    public string RemoteSystemId { get; set; } = string.Empty;
+
+    /// <summary>Fingerprint of the server config (URL, libraries routing); a change forces a full sync.</summary>
+    public string ConfigFingerprint { get; set; } = string.Empty;
+
+    /// <summary>Whether the remote server accepts change announcements (runs a MergerFin with /Peer/Announce).</summary>
+    public bool? PeerPush { get; set; }
+
+    public DateTime? LastAnnounceReceivedUtc { get; set; }
+}
+
+public class SyncStateFile
+{
+    public DateTime? LastRunUtc { get; set; }
+
+    public string LastMode { get; set; } = string.Empty;
+
+    public Dictionary<string, ServerSyncState> Servers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// Sent by a MergerFin server to its peers when local movies/episodes are added, re-identified or removed,
+/// so peers fetch only those changes right away instead of waiting for their next scheduled sync.
+/// </summary>
+public class PeerAnnouncement
+{
+    [JsonPropertyName("senderSystemId")]
+    public string SenderSystemId { get; set; } = string.Empty;
+
+    [JsonPropertyName("senderName")]
+    public string SenderName { get; set; } = string.Empty;
+
+    /// <summary>Item ids (32-hex) added or updated on the sender.</summary>
+    [JsonPropertyName("changed")]
+    public List<string> Changed { get; set; } = [];
+
+    /// <summary>Item ids (32-hex) removed on the sender.</summary>
+    [JsonPropertyName("removed")]
+    public List<string> Removed { get; set; } = [];
+}
+
+public class UnidentifiedMovieInfo
+{
+    [JsonPropertyName("key")]
+    public string Key { get; set; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("year")]
+    public int? Year { get; set; }
+
+    [JsonPropertyName("servers")]
+    public List<string> Servers { get; set; } = [];
+
+    [JsonPropertyName("hasRemotePoster")]
+    public bool HasRemotePoster { get; set; }
+}
+
+public class UpdateInfoResponse
+{
+    [JsonPropertyName("current")]
+    public string Current { get; set; } = string.Empty;
+
+    [JsonPropertyName("latest")]
+    public string Latest { get; set; } = string.Empty;
+
+    [JsonPropertyName("updateAvailable")]
+    public bool UpdateAvailable { get; set; }
+
+    [JsonPropertyName("changelog")]
+    public string Changelog { get; set; } = string.Empty;
+
+    [JsonPropertyName("checkedUtc")]
+    public DateTime? CheckedUtc { get; set; }
+
+    [JsonPropertyName("installed")]
+    public bool Installed { get; set; }
+
+    [JsonPropertyName("restartRequired")]
+    public bool RestartRequired { get; set; }
+
+    [JsonPropertyName("error")]
+    public string Error { get; set; } = string.Empty;
 }
 
 public class RemoteLibraryInfo
@@ -271,6 +457,9 @@ public class RemoteItemDto
 
     [JsonPropertyName("Path")]
     public string? Path { get; set; }
+
+    [JsonPropertyName("ImageTags")]
+    public Dictionary<string, string>? ImageTags { get; set; }
 
     [JsonPropertyName("ProviderIds")]
     public Dictionary<string, string>? ProviderIds { get; set; }

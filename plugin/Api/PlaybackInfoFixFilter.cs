@@ -15,6 +15,7 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
+using MediaBrowser.Model.Providers;
 using MediaBrowser.Model.Querying;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -96,9 +97,12 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
                 var clientDisallowedAudioCopy =
                     context.HttpContext.Items.TryGetValue(ClientDisallowedAudioCopyKey, out var da) && da is true;
 
+                var itemId = ItemIdFromPlaybackInfoPath(context.HttpContext.Request.Path.Value);
+                var token = CallerToken(context.HttpContext.Request);
                 foreach (var ms in playbackInfo.MediaSources)
                 {
                     FixMediaSourceForPlayback(ms, clientDisallowedVideoCopy, clientDisallowedAudioCopy);
+                    AddRemoteExternalSubtitles(ms, itemId, token);
                 }
             }
             else if (value is LiveStreamResponse { MediaSource: { } liveMs })
@@ -194,6 +198,7 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
             var remote = _store.GetBySourceId(sourceId);
             var container = BackfillMetadata(ms, remote, sourceId);
             SanitizeClientTransportFields(ms, sourceId, container);
+            AddRemoteExternalSubtitles(ms, null, null);
             primaryFixed ??= ms;
         }
 
@@ -242,7 +247,8 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
     private void ApplyServerOriginPresentation(BaseItemDto itemDto, bool isDetailResponse)
     {
         var cfg = Plugin.Instance?.Configuration;
-        if (cfg == null || (!cfg.TagItemsWithServerName && !cfg.ShowServerInTagline))
+        var badgeMode = (cfg?.ServerBadgeMode ?? "chip").Trim().ToLowerInvariant();
+        if (cfg == null || (!cfg.TagItemsWithServerName && badgeMode == "none"))
         {
             return;
         }
@@ -355,7 +361,12 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
             }
         }
 
-        if (cfg.ShowServerInTagline && isDetailResponse)
+        if (isDetailResponse && (badgeMode == "chip" || badgeMode == "both"))
+        {
+            AddSourceChips(cfg, itemDto, remoteServers, prefix);
+        }
+
+        if (isDetailResponse && (badgeMode == "tagline" || badgeMode == "both"))
         {
             var joined = string.Join(" \u2022 ", rawNames);
             var banner = string.IsNullOrEmpty(prefix) ? joined : prefix + joined;
@@ -372,6 +383,129 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
                 itemDto.Taglines = updated;
             }
         }
+    }
+
+    /// <summary>
+    /// Shows the source server(s) as link buttons in the item's external links row, next to IMDb / TMDB:
+    /// visible on every Jellyfin client, and a click opens the item on that server.
+    /// </summary>
+    private void AddSourceChips(Configuration.PluginConfiguration cfg, BaseItemDto itemDto, List<string> remoteServers, string prefix)
+    {
+        if (remoteServers.Count == 0)
+        {
+            return;
+        }
+
+        var type = itemDto.Type == BaseItemKind.Series ? "Series" : "Movie";
+        var links = _store.FindRemoteItemLinks(type, itemDto.ProviderIds);
+
+        // A movie with no provider ids (unidentified on the remote): its .strm names the exact remote source.
+        if (links.Count == 0 && itemDto.Type == BaseItemKind.Movie)
+        {
+            var path = itemDto.Path ?? (itemDto.Id != Guid.Empty ? _libraryManager.GetItemById(itemDto.Id)?.Path : null);
+            var sourceId = StrmSourceResolver.TryGetSourceId(path);
+            var src = sourceId != null ? _store.GetBySourceId(sourceId) : null;
+            if (src != null)
+            {
+                links.Add((src.ServerId, src.ServerName, src.RemoteItemId));
+            }
+        }
+        var chips = new List<ExternalUrl>();
+        foreach (var name in remoteServers)
+        {
+            var srv = cfg.Servers.FirstOrDefault(s => string.Equals(s.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase));
+            var baseUrl = srv == null
+                ? string.Empty
+                : (string.IsNullOrWhiteSpace(srv.PublicUrl) ? srv.BaseUrl : srv.PublicUrl).Trim().TrimEnd('/');
+            if (string.IsNullOrEmpty(baseUrl))
+            {
+                continue;
+            }
+
+            var link = links.FirstOrDefault(l => srv != null && string.Equals(l.ServerId, srv.Id, StringComparison.OrdinalIgnoreCase));
+            var url = string.IsNullOrEmpty(link.RemoteItemId)
+                ? baseUrl + "/web/"
+                : $"{baseUrl}/web/#/details?id={Uri.EscapeDataString(link.RemoteItemId)}";
+            chips.Add(new ExternalUrl { Name = string.IsNullOrEmpty(prefix) ? name : prefix + name, Url = url });
+        }
+
+        if (chips.Count == 0)
+        {
+            return;
+        }
+
+        var existing = itemDto.ExternalUrls ?? [];
+        if (existing.Any(e => chips.Any(c => string.Equals(c.Name, e.Name, StringComparison.Ordinal))))
+        {
+            return;
+        }
+
+        itemDto.ExternalUrls = chips.Concat(existing).ToArray();
+    }
+
+    /// <summary>
+    /// Adds the friend's external subtitles (sidecar files next to the remote copy) to a remote media source.
+    /// With an item id, they get an External delivery URL in the same form Jellyfin uses, which
+    /// RemoteSubtitleProxy forwards to the friend's server.
+    /// </summary>
+    private void AddRemoteExternalSubtitles(MediaSourceInfo ms, string? itemId, string? token)
+    {
+        var sourceId = ExtractSourceId(ms);
+        var remote = string.IsNullOrEmpty(sourceId) ? null : _store.GetBySourceId(sourceId);
+        if (remote == null || ms.MediaStreams == null ||
+            ms.MediaStreams.Any(s => s.Index >= MergerFinMediaSourceProvider.ExternalSubtitleIndexBase))
+        {
+            return;
+        }
+
+        // Same subtitle format and query (ApiKey) as the subtitle URLs Jellyfin built for this client.
+        var format = "vtt";
+        var query = string.IsNullOrEmpty(token) ? string.Empty : "?ApiKey=" + Uri.EscapeDataString(token);
+        var sample = ms.MediaStreams.FirstOrDefault(s => s.Type == MediaStreamType.Subtitle && !string.IsNullOrEmpty(s.DeliveryUrl))?.DeliveryUrl;
+        if (sample != null)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(sample, @"/Stream\.(?<fmt>[A-Za-z0-9]+)(?<q>\?.*)?$");
+            if (m.Success)
+            {
+                format = m.Groups["fmt"].Value;
+                query = m.Groups["q"].Success ? m.Groups["q"].Value : query;
+            }
+        }
+
+        var extra = MergerFinMediaSourceProvider.BuildExternalSubtitleStreams(remote, itemId, ms.Id, format, query);
+        if (extra.Count > 0)
+        {
+            ms.MediaStreams = ms.MediaStreams.Concat(extra).ToList();
+        }
+    }
+
+    private static string? ItemIdFromPlaybackInfoPath(string? path)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(path ?? string.Empty, @"/Items/(?<id>[0-9a-fA-F-]{32,36})/PlaybackInfo", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return m.Success ? m.Groups["id"].Value : null;
+    }
+
+    private static string? CallerToken(HttpRequest request)
+    {
+        foreach (var key in new[] { "ApiKey", "api_key" })
+        {
+            if (request.Query.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v))
+            {
+                return v.ToString();
+            }
+        }
+
+        foreach (var header in new[] { "Authorization", "X-Emby-Authorization" })
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(request.Headers[header].ToString(), "Token=\"(?<t>[^\"]+)\"");
+            if (m.Success)
+            {
+                return m.Groups["t"].Value;
+            }
+        }
+
+        var direct = request.Headers["X-Emby-Token"].ToString();
+        return string.IsNullOrWhiteSpace(direct) ? null : direct;
     }
 
     private static string BackfillMetadata(MediaSourceInfo ms, IndexedRemoteSource? remote, string sourceId)
@@ -469,6 +603,13 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
         var idx = mediaPath.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
         if (idx < 0)
         {
+            // Already sanitized for clients by SanitizeClientTransportFields: "/mergerfin/{sourceId}.{container}".
+            if (mediaPath.StartsWith("/mergerfin/", StringComparison.Ordinal))
+            {
+                var file = Path.GetFileNameWithoutExtension(mediaPath);
+                return string.IsNullOrEmpty(file) ? null : file;
+            }
+
             return null;
         }
 

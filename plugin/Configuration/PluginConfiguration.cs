@@ -65,6 +65,78 @@ public class PluginConfiguration : BasePluginConfiguration
     /// e.g. "Local" or your own server name. Leave empty to only tag remote server sources.
     /// </summary>
     public string LocalServerTag { get; set; } = string.Empty;
+
+    /// <summary>
+    /// How long (in hours) an item that disappeared from a remote server is kept (index + .strm)
+    /// before being removed. Protects against transient glitches on the remote side. 0 = remove immediately.
+    /// </summary>
+    public int RemovalGraceHours { get; set; } = 2;
+
+    /// <summary>
+    /// If a remote server suddenly loses more than this percentage of its items in one sync, the drop is
+    /// treated as suspicious: previous items are kept until the drop is confirmed by
+    /// <see cref="MassRemovalConfirmSyncs"/> consecutive syncs. 0 = disabled.
+    /// </summary>
+    public int MassRemovalGuardPercent { get; set; } = 30;
+
+    /// <summary>
+    /// Number of consecutive syncs that must confirm a mass removal before it is applied.
+    /// </summary>
+    public int MassRemovalConfirmSyncs { get; set; } = 3;
+
+    /// <summary>
+    /// Scheduled runs are incremental (only items added/changed on the remote since the last run).
+    /// A full re-index of every server, which also detects removals, runs at most every N hours.
+    /// </summary>
+    public int FullSyncIntervalHours { get; set; } = 6;
+
+    /// <summary>
+    /// Tell the other MergerFin servers right away when a movie/episode is added, re-identified or removed here,
+    /// so they fetch just that change instead of waiting for their next sync.
+    /// </summary>
+    public bool AnnounceChangesToPeers { get; set; } = true;
+
+    /// <summary>
+    /// For remote movies the remote server never identified (no TMDb/IMDb id), look the title up on TMDb
+    /// so the movie gets proper metadata, poster and deduplication.
+    /// </summary>
+    public bool AutoIdentifyMovies { get; set; } = true;
+
+    /// <summary>
+    /// For remote movies still unidentified, reuse the remote server's poster (poster.jpg next to the .strm).
+    /// </summary>
+    public bool UseRemotePosterFallback { get; set; } = true;
+
+    /// <summary>
+    /// Manual identifications for remote movies the automatic search gets wrong or cannot find.
+    /// </summary>
+    public List<TitleOverrideConfig> TitleOverrides { get; set; } = [];
+
+    /// <summary>
+    /// Where the source server is shown on Movie/Series pages:
+    /// "chip" (a link button next to IMDb / TMDB), "tagline" (above the synopsis), "both" or "none".
+    /// </summary>
+    public string ServerBadgeMode { get; set; } = "chip";
+
+    /// <summary>
+    /// Jellyfin plugin repository manifest checked for MergerFin updates.
+    /// </summary>
+    public string UpdateManifestUrl { get; set; } = "https://raw.githubusercontent.com/AL1X0/mergerfin/main/manifest.json";
+}
+
+public class TitleOverrideConfig
+{
+    /// <summary>Remote title key as listed in "To identify" (e.g. "Twisters.mkv (2024)").</summary>
+    public string Match { get; set; } = string.Empty;
+
+    /// <summary>TMDb movie id. Empty with <see cref="Skip"/> = leave unidentified.</summary>
+    public string TmdbId { get; set; } = string.Empty;
+
+    public string Title { get; set; } = string.Empty;
+
+    public int? Year { get; set; }
+
+    public bool Skip { get; set; }
 }
 
 public class RemoteServerConfig
@@ -93,6 +165,12 @@ public class RemoteServerConfig
     public string StreamMode { get; set; } = "proxy";
 
     public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Optional public address of this server, used for the "Source" link on item pages
+    /// when <see cref="BaseUrl"/> is an internal address. Empty = use BaseUrl.
+    /// </summary>
+    public string PublicUrl { get; set; } = string.Empty;
 
     /// <summary>
     /// Optional per-library routing overrides for this remote server.

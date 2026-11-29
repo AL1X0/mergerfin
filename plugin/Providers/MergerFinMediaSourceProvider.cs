@@ -10,6 +10,7 @@ using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Dto;
+using MediaBrowser.Model.Dlna;
 using MediaBrowser.Model.Entities;
 using MediaBrowser.Model.MediaInfo;
 
@@ -114,6 +115,68 @@ public class MergerFinMediaSourceProvider : IMediaSourceProvider
             .Where(st => !st.IsExternal)
             .OrderBy(st => st.Index)
             .ToList();
+    }
+
+    /// <summary>
+    /// Client-facing index of the first external subtitle of a remote source (sidecar .srt/.ass next to the
+    /// friend's file). Far above any real stream index, so it never collides with locally probed streams.
+    /// </summary>
+    public const int ExternalSubtitleIndexBase = 1000;
+
+    /// <summary>The remote source's external subtitles, in the remote server's order.</summary>
+    public static List<IndexedMediaStream> GetExternalSubtitles(IndexedRemoteSource src)
+    {
+        return src.Streams
+            .Where(st => st.IsExternal && string.Equals(st.Type, "Subtitle", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(st => st.Index)
+            .ToList();
+    }
+
+    /// <summary>Remote index of the external subtitle shown to clients as <paramref name="clientIndex"/>, or null.</summary>
+    public static int? MapExternalSubtitleIndex(IndexedRemoteSource src, int clientIndex)
+    {
+        var k = clientIndex - ExternalSubtitleIndexBase;
+        var externals = GetExternalSubtitles(src);
+        return k >= 0 && k < externals.Count ? externals[k].Index : null;
+    }
+
+    /// <summary>
+    /// The friend's external subtitles as client-facing external streams. They are served from the friend's
+    /// server (RemoteSubtitleProxy), cut for that exact file: no need to download subtitles for another
+    /// release, which is what made subtitles drift on remote titles.
+    /// </summary>
+    public static List<MediaStream> BuildExternalSubtitleStreams(IndexedRemoteSource src, string? itemId, string? mediaSourceId, string format, string query)
+    {
+        var result = new List<MediaStream>();
+        var externals = GetExternalSubtitles(src);
+        for (var k = 0; k < externals.Count; k++)
+        {
+            var st = externals[k];
+            var index = ExternalSubtitleIndexBase + k;
+            var stream = new MediaStream
+            {
+                Type = MediaStreamType.Subtitle,
+                Index = index,
+                Codec = string.IsNullOrWhiteSpace(st.Codec) ? "subrip" : st.Codec,
+                Language = string.IsNullOrWhiteSpace(st.Language) ? null : st.Language,
+                Title = string.IsNullOrWhiteSpace(st.Title) ? null : st.Title,
+                IsDefault = st.IsDefault,
+                IsForced = st.IsForced,
+                IsHearingImpaired = st.IsHearingImpaired,
+                IsExternal = true,
+                SupportsExternalStream = true
+            };
+
+            if (!string.IsNullOrEmpty(itemId) && !string.IsNullOrEmpty(mediaSourceId))
+            {
+                stream.DeliveryMethod = SubtitleDeliveryMethod.External;
+                stream.DeliveryUrl = $"/Videos/{itemId}/{mediaSourceId}/Subtitles/{index}/0/Stream.{format}{query}";
+            }
+
+            result.Add(stream);
+        }
+
+        return result;
     }
 
     /// <summary>

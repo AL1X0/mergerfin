@@ -7,241 +7,246 @@
 <body>
 <div id="MergerFinConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
   <style>
-    #MergerFinConfigPage .mf-wrap {
-      max-width: 840px;
-    }
-    #MergerFinConfigPage .mf-card {
-      padding: 16px 20px;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      margin-bottom: 20px;
-    }
-    #MergerFinConfigPage .mf-status-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-    #MergerFinConfigPage .mf-grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 14px 20px;
-    }
-    #MergerFinConfigPage .mf-grid-2 .inputContainer,
-    #MergerFinConfigPage .mf-grid-2 .selectContainer {
-      margin-bottom: 0;
-    }
-    #MergerFinConfigPage .mf-list {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-    #MergerFinConfigPage .mf-srv-card {
-      padding: 14px 16px;
-      border-radius: 6px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    #MergerFinConfigPage .mf-srv-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    #MergerFinConfigPage .mf-srv-controls {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    #MergerFinConfigPage .mf-inline-field {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 0.9em;
-    }
-    #MergerFinConfigPage .mf-inline-input,
-    #MergerFinConfigPage .mf-inline-select {
-      background: rgba(0, 0, 0, 0.35);
-      color: inherit;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      border-radius: 4px;
-      padding: 6px 8px;
-      font-size: 0.95em;
-    }
-    #MergerFinConfigPage .mf-inline-input {
-      width: 82px;
-    }
-    #MergerFinConfigPage .mf-msg {
-      font-size: 0.92em;
-      margin-top: 8px;
-      min-height: 1.2em;
-    }
-    #MergerFinConfigPage .mf-actions {
-      margin-top: 16px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    #MergerFinConfigPage .mf-libs-panel {
-      margin-top: 6px;
-      padding-top: 10px;
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-      display: none;
-    }
-    #MergerFinConfigPage .mf-libs-panel.mf-open {
-      display: block;
-    }
-    #MergerFinConfigPage .mf-lib-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
-      padding: 6px 0;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    }
-    #MergerFinConfigPage .mf-lib-controls {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    #MergerFinConfigPage .mf-lib-custom {
-      width: 145px;
-    }
+    #MergerFinConfigPage .mf { max-width: 900px; }
+    #MergerFinConfigPage .mf-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: .2em; }
+    #MergerFinConfigPage .mf-head h2 { margin: 0; }
+    #MergerFinConfigPage .mf-ver { opacity: .6; font-size: .9em; }
+    #MergerFinConfigPage .mf-sub { opacity: .75; margin: .3em 0 1.2em; }
+    #MergerFinConfigPage .mf-card { padding: 16px 20px; border-radius: 10px; background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.08); margin-bottom: 18px; }
+    #MergerFinConfigPage .mf-card h3 { margin: 0 0 12px; font-size: 1.1em; }
+    #MergerFinConfigPage .mf-card h4 { margin: 18px 0 8px; font-size: .95em; opacity: .85; text-transform: uppercase; letter-spacing: .04em; }
+    #MergerFinConfigPage .mf-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    #MergerFinConfigPage .mf-btns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    #MergerFinConfigPage .mf-btns .emby-button, #MergerFinConfigPage .mf-btns button { margin: 0; }
+    #MergerFinConfigPage .mf-update { border-color: rgba(0,164,220,.55); background: rgba(0,164,220,.10); }
+    #MergerFinConfigPage .mf-update pre { white-space: pre-wrap; font-family: inherit; opacity: .8; margin: 8px 0 0; font-size: .9em; }
+    #MergerFinConfigPage .mf-servers { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+    #MergerFinConfigPage .mf-srv { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 12px; align-items: center; padding: 10px 12px; border-radius: 8px; background: rgba(255,255,255,.04); }
+    #MergerFinConfigPage .mf-dot { width: 10px; height: 10px; border-radius: 50%; background: #888; }
+    #MergerFinConfigPage .mf-dot.ok { background: #4caf50; }
+    #MergerFinConfigPage .mf-dot.ko { background: #f44336; }
+    #MergerFinConfigPage .mf-dot.off { background: #555; }
+    #MergerFinConfigPage .mf-meta { font-size: .85em; opacity: .7; }
+    #MergerFinConfigPage .mf-err { font-size: .85em; color: #ff8a80; grid-column: 2 / -1; }
+    #MergerFinConfigPage .mf-pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .78em; background: rgba(255,255,255,.1); margin-left: 6px; vertical-align: middle; }
+    #MergerFinConfigPage .mf-pill.on { background: rgba(76,175,80,.25); }
+    #MergerFinConfigPage .mf-tabs { display: flex; gap: 4px; border-bottom: 1px solid rgba(255,255,255,.1); margin-bottom: 18px; flex-wrap: wrap; }
+    #MergerFinConfigPage .mf-tab { background: none; border: 0; color: inherit; padding: 10px 14px; cursor: pointer; opacity: .65; border-bottom: 2px solid transparent; font-size: 1em; }
+    #MergerFinConfigPage .mf-tab.active { opacity: 1; border-bottom-color: #00a4dc; }
+    #MergerFinConfigPage .mf-panel { display: none; }
+    #MergerFinConfigPage .mf-panel.active { display: block; }
+    #MergerFinConfigPage .mf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 4px 20px; }
+    #MergerFinConfigPage .mf-grid .inputContainer, #MergerFinConfigPage .mf-grid .selectContainer { margin-bottom: 1em; }
+    #MergerFinConfigPage .mf-scard { padding: 12px 14px; border-radius: 8px; background: rgba(255,255,255,.04); margin-bottom: 10px; }
+    #MergerFinConfigPage .mf-scard-top { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; align-items: center; }
+    #MergerFinConfigPage .mf-inline { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: .92em; }
+    #MergerFinConfigPage .mf-inline label { display: inline-flex; gap: 6px; align-items: center; }
+    #MergerFinConfigPage .mf-in { background: rgba(0,0,0,.3); color: inherit; border: 1px solid rgba(255,255,255,.18); border-radius: 4px; padding: 6px 8px; font: inherit; }
+    #MergerFinConfigPage .mf-in.num { width: 76px; }
+    #MergerFinConfigPage .mf-libs { margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.08); display: none; }
+    #MergerFinConfigPage .mf-libs.open { display: block; }
+    #MergerFinConfigPage .mf-lib { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
+    #MergerFinConfigPage .mf-msg { font-size: .9em; opacity: .85; min-height: 1.2em; }
+    #MergerFinConfigPage .mf-form { display: none; margin-top: 14px; }
+    #MergerFinConfigPage .mf-form.open { display: block; }
+    #MergerFinConfigPage .mf-unid { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+    #MergerFinConfigPage .mf-unid .mf-in { width: 230px; }
+    #MergerFinConfigPage .mf-empty { opacity: .65; padding: 8px 0; }
+    #MergerFinConfigPage .fieldDescription { opacity: .7; }
   </style>
 
   <div data-role="content">
-    <div class="content-primary mf-wrap">
-      <h2>MergerFin — Remote Jellyfin Federation (API Key Mode)</h2>
-      <p style="opacity:0.8;margin-bottom:1.2em;">
-        Federate remote Jellyfin servers using API Keys (created in <strong>Dashboard &rarr; API Keys</strong> on each remote server). Watch state automatically matches remote users by username.
-      </p>
+    <div class="content-primary mf">
+      <div class="mf-head">
+        <h2>MergerFin</h2>
+        <span class="mf-ver" id="mfVersion"></span>
+      </div>
+      <p class="mf-sub" data-t="subtitle"></p>
 
-      <!-- Status & Sync Bar -->
-      <div class="mf-card mf-status-bar">
-        <div>
-          <strong>Catalog Index:</strong>
-          <span id="mfStatusText">Loading...</span>
+      <!-- Update banner -->
+      <div class="mf-card mf-update" id="mfUpdateCard" style="display:none;">
+        <div class="mf-row">
+          <div><strong id="mfUpdateTitle"></strong><div class="mf-meta" id="mfUpdateSub"></div></div>
+          <div class="mf-btns">
+            <button is="emby-button" type="button" class="raised button-submit" id="mfUpdateBtn"><span data-t="update"></span></button>
+            <button is="emby-button" type="button" class="raised button-submit" id="mfRestartBtn" style="display:none;"><span data-t="restart"></span></button>
+          </div>
         </div>
-        <button id="mfSyncNowBtn" is="emby-button" type="button" class="raised button-submit">
-          <span>Sync Now</span>
-        </button>
+        <pre id="mfUpdateLog"></pre>
       </div>
 
-      <!-- General Settings -->
-      <form id="mfGeneralForm" class="mf-card">
-        <h3 style="margin-top:0;">General Settings</h3>
-        <div class="inputContainer">
-          <label class="inputLabel inputLabelUnfocused" for="mfStrmPath">Remote-Only .strm Output Directory (optional)</label>
-          <input id="mfStrmPath" type="text" is="emby-input" placeholder="/config/mergerfin-strm" />
-          <div class="fieldDescription">
-            If set, MergerFin writes lightweight .strm files here organized into Movies/, Shows/, and Anime/ subfolders (auto-detected from remote library names, or customizable per server via the Libraries button). Add each subfolder to your matching local Jellyfin library. Leave blank to only inject versions onto existing local items.
+      <!-- Status -->
+      <div class="mf-card">
+        <div class="mf-row">
+          <div>
+            <strong id="mfStatusLine">…</strong>
+            <div class="mf-meta" id="mfStatusSub"></div>
+          </div>
+          <div class="mf-btns">
+            <button is="emby-button" type="button" class="raised" id="mfQuickSyncBtn"><span data-t="quickSync"></span></button>
+            <button is="emby-button" type="button" class="raised" id="mfFullSyncBtn"><span data-t="fullSync"></span></button>
           </div>
         </div>
-        <div class="inputContainer">
-          <label class="inputLabel inputLabelUnfocused" for="mfLocalBaseUrl">Local Jellyfin Base URL</label>
-          <input id="mfLocalBaseUrl" type="text" is="emby-input" placeholder="http://127.0.0.1:8096" />
-          <div class="fieldDescription">URL used internally for /MergerFin/Stream/{id} links (default: http://127.0.0.1:8096).</div>
+        <div class="mf-servers" id="mfServerStatus"></div>
+        <div class="mf-meta" style="margin-top:8px;" id="mfStatusErr"></div>
+      </div>
+
+      <div class="mf-tabs">
+        <button class="mf-tab active" type="button" data-tab="servers" data-t="tabServers"></button>
+        <button class="mf-tab" type="button" data-tab="settings" data-t="tabSettings"></button>
+        <button class="mf-tab" type="button" data-tab="identify"><span data-t="tabIdentify"></span> <span class="mf-pill" id="mfUnidCount" style="display:none;"></span></button>
+      </div>
+
+      <!-- Servers -->
+      <div class="mf-panel active" data-panel="servers">
+        <div id="mfServersList"></div>
+        <div class="mf-btns" style="margin-top:6px;">
+          <button is="emby-button" type="button" class="raised" id="mfShowAddBtn"><span data-t="addServer"></span></button>
         </div>
-        <div class="checkboxContainer checkboxContainer-withDescription">
-          <label class="emby-checkbox-label">
-            <input id="mfEnableMultiVersion" type="checkbox" is="emby-checkbox" />
-            <span>Inject remote versions onto matching local movies &amp; episodes (IMediaSourceProvider)</span>
-          </label>
+        <div class="mf-card mf-form" id="mfSrvForm">
+          <h3 id="mfSrvFormTitle"></h3>
+          <input type="hidden" id="mfEditingSrvId" value="" />
+          <div class="mf-grid">
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfSrvName" data-t="srvName"></label>
+              <input id="mfSrvName" type="text" is="emby-input" autocomplete="off" />
+            </div>
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfSrvUrl" data-t="srvUrl"></label>
+              <input id="mfSrvUrl" type="url" is="emby-input" placeholder="https://jelly.example.com" autocomplete="off" />
+            </div>
+            <div class="inputContainer" style="grid-column:1/-1;">
+              <label class="inputLabel inputLabelUnfocused" for="mfSrvApiKey" data-t="srvKey"></label>
+              <input id="mfSrvApiKey" type="password" is="emby-input" autocomplete="new-password" />
+              <div class="fieldDescription" data-t="srvKeyHelp"></div>
+            </div>
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfSrvPublicUrl" data-t="srvPublicUrl"></label>
+              <input id="mfSrvPublicUrl" type="url" is="emby-input" autocomplete="off" />
+              <div class="fieldDescription" data-t="srvPublicUrlHelp"></div>
+            </div>
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfSrvPrio" data-t="srvPrio"></label>
+              <input id="mfSrvPrio" type="number" is="emby-input" value="100" />
+            </div>
+            <div class="selectContainer">
+              <label class="selectLabel" for="mfSrvMode" data-t="srvMode"></label>
+              <select id="mfSrvMode" is="emby-select">
+                <option value="proxy" data-t="modeProxy"></option>
+                <option value="redirect" data-t="modeRedirect"></option>
+              </select>
+            </div>
+          </div>
+          <div class="mf-btns">
+            <button is="emby-button" type="button" class="raised button-submit" id="mfSaveSrvBtn"><span data-t="testSave"></span></button>
+            <button is="emby-button" type="button" class="raised" id="mfCancelSrvBtn"><span data-t="cancel"></span></button>
+            <span class="mf-msg" id="mfSrvMsg"></span>
+          </div>
         </div>
-        <div class="checkboxContainer checkboxContainer-withDescription">
-          <label class="emby-checkbox-label">
-            <input id="mfSkipLocalDuplicates" type="checkbox" is="emby-checkbox" />
-            <span>Skip .strm files for items already present locally (recommended when merging into existing libraries; uncheck for a standalone remote library)</span>
-          </label>
-        </div>
-        <div class="checkboxContainer checkboxContainer-withDescription">
-          <label class="emby-checkbox-label">
-            <input id="mfSyncWatchState" type="checkbox" is="emby-checkbox" />
-            <span>Sync local playback, played &amp; favorite state back to remote servers (auto-matched by username via API Key)</span>
-          </label>
-        </div>
-        <div class="checkboxContainer checkboxContainer-withDescription">
-          <label class="emby-checkbox-label">
-            <input id="mfTagWithServerName" type="checkbox" is="emby-checkbox" />
-            <span>Tag movies &amp; series with their source server name(s) in Jellyfin Tags (enables Filter &rarr; Tags)</span>
-          </label>
-        </div>
-        <div class="checkboxContainer checkboxContainer-withDescription">
-          <label class="emby-checkbox-label">
-            <input id="mfShowServerInTagline" type="checkbox" is="emby-checkbox" />
-            <span>Show source server banner on Movie &amp; Series pages (above synopsis, visible in all Jellyfin clients)</span>
-          </label>
-        </div>
-        <div class="mf-grid-2" style="margin-top:8px;">
+      </div>
+
+      <!-- Settings -->
+      <form class="mf-panel" data-panel="settings" id="mfSettingsForm">
+        <div class="mf-card">
+          <h3 data-t="secLibrary"></h3>
           <div class="inputContainer">
-            <label class="inputLabel inputLabelUnfocused" for="mfServerTagPrefix">Server Tag Prefix (optional)</label>
-            <input id="mfServerTagPrefix" type="text" is="emby-input" placeholder="Source: " />
-            <div class="fieldDescription">e.g. "Source: " produces "Source: BelkaFlix". Leave blank to use the server name directly.</div>
+            <label class="inputLabel inputLabelUnfocused" for="mfStrmPath" data-t="strmPath"></label>
+            <input id="mfStrmPath" type="text" is="emby-input" placeholder="/config/mergerfin-strm" />
+            <div class="fieldDescription" data-t="strmPathHelp"></div>
           </div>
           <div class="inputContainer">
-            <label class="inputLabel inputLabelUnfocused" for="mfLocalServerTag">Local Media Tag (optional)</label>
-            <input id="mfLocalServerTag" type="text" is="emby-input" placeholder="Local" />
-            <div class="fieldDescription">Optional tag for movies/series also stored locally (e.g. "Local"). Leave blank to only tag remote servers.</div>
+            <label class="inputLabel inputLabelUnfocused" for="mfLocalBaseUrl" data-t="localBaseUrl"></label>
+            <input id="mfLocalBaseUrl" type="text" is="emby-input" placeholder="http://127.0.0.1:8096" />
+            <div class="fieldDescription" data-t="localBaseUrlHelp"></div>
+          </div>
+          <label class="emby-checkbox-label checkboxContainer"><input id="mfSkipLocalDuplicates" type="checkbox" is="emby-checkbox" /><span data-t="skipDup"></span></label>
+          <label class="emby-checkbox-label checkboxContainer"><input id="mfEnableMultiVersion" type="checkbox" is="emby-checkbox" /><span data-t="multiVersion"></span></label>
+        </div>
+
+        <div class="mf-card">
+          <h3 data-t="secDisplay"></h3>
+          <div class="selectContainer">
+            <label class="selectLabel" for="mfBadgeMode" data-t="badgeMode"></label>
+            <select id="mfBadgeMode" is="emby-select">
+              <option value="chip" data-t="badgeChip"></option>
+              <option value="tagline" data-t="badgeTagline"></option>
+              <option value="both" data-t="badgeBoth"></option>
+              <option value="none" data-t="badgeNone"></option>
+            </select>
+            <div class="fieldDescription" data-t="badgeHelp"></div>
+          </div>
+          <label class="emby-checkbox-label checkboxContainer"><input id="mfTagWithServerName" type="checkbox" is="emby-checkbox" /><span data-t="tags"></span></label>
+          <div class="mf-grid" style="margin-top:10px;">
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfServerTagPrefix" data-t="prefix"></label>
+              <input id="mfServerTagPrefix" type="text" is="emby-input" placeholder="Source: " />
+            </div>
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfLocalServerTag" data-t="localTag"></label>
+              <input id="mfLocalServerTag" type="text" is="emby-input" />
+            </div>
           </div>
         </div>
-        <div class="mf-actions">
-          <button type="submit" is="emby-button" class="raised button-submit">
-            <span>Save General Settings</span>
-          </button>
+
+        <div class="mf-card">
+          <h3 data-t="secSync"></h3>
+          <label class="emby-checkbox-label checkboxContainer"><input id="mfAnnounce" type="checkbox" is="emby-checkbox" /><span data-t="announce"></span></label>
+          <div class="fieldDescription" style="margin:-6px 0 12px;" data-t="announceHelp"></div>
+          <label class="emby-checkbox-label checkboxContainer"><input id="mfSyncWatchState" type="checkbox" is="emby-checkbox" /><span data-t="watchState"></span></label>
+          <div class="mf-grid" style="margin-top:12px;">
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfFullInterval" data-t="fullInterval"></label>
+              <input id="mfFullInterval" type="number" is="emby-input" min="0" max="168" />
+              <div class="fieldDescription" data-t="fullIntervalHelp"></div>
+            </div>
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfGrace" data-t="grace"></label>
+              <input id="mfGrace" type="number" is="emby-input" min="0" max="168" />
+              <div class="fieldDescription" data-t="graceHelp"></div>
+            </div>
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfGuardPct" data-t="guardPct"></label>
+              <input id="mfGuardPct" type="number" is="emby-input" min="0" max="100" />
+              <div class="fieldDescription" data-t="guardPctHelp"></div>
+            </div>
+            <div class="inputContainer">
+              <label class="inputLabel inputLabelUnfocused" for="mfGuardSyncs" data-t="guardSyncs"></label>
+              <input id="mfGuardSyncs" type="number" is="emby-input" min="1" max="20" />
+            </div>
+          </div>
+        </div>
+
+        <div class="mf-card">
+          <h3 data-t="secUnidentified"></h3>
+          <label class="emby-checkbox-label checkboxContainer"><input id="mfAutoIdentify" type="checkbox" is="emby-checkbox" /><span data-t="autoIdentify"></span></label>
+          <label class="emby-checkbox-label checkboxContainer"><input id="mfPosterFallback" type="checkbox" is="emby-checkbox" /><span data-t="posterFallback"></span></label>
+        </div>
+
+        <div class="mf-card">
+          <h3 data-t="secUpdates"></h3>
+          <div class="inputContainer">
+            <label class="inputLabel inputLabelUnfocused" for="mfManifestUrl" data-t="manifestUrl"></label>
+            <input id="mfManifestUrl" type="url" is="emby-input" />
+          </div>
+          <div class="mf-btns"><button is="emby-button" type="button" class="raised" id="mfCheckUpdateBtn"><span data-t="checkUpdate"></span></button><span class="mf-msg" id="mfCheckMsg"></span></div>
+        </div>
+
+        <div class="mf-btns">
+          <button is="emby-button" type="submit" class="raised button-submit"><span data-t="save"></span></button>
+          <span class="mf-msg" id="mfSettingsMsg"></span>
         </div>
       </form>
 
-      <!-- Remote Servers Section -->
-      <div class="mf-card">
-        <h3 style="margin-top:0;">Remote Jellyfin Servers</h3>
-        <div id="mfServersList" class="mf-list"></div>
-
-        <h4 id="mfSrvFormTitle" style="margin-top:18px;margin-bottom:12px;">Add Remote Server (API Key)</h4>
-        <input type="hidden" id="mfEditingSrvId" value="" />
-        <div class="mf-grid-2">
-          <div class="inputContainer">
-            <label class="inputLabel inputLabelUnfocused" for="mfSrvName">Display Name</label>
-            <input id="mfSrvName" type="text" is="emby-input" placeholder="BelkaFlix" autocomplete="off" />
-          </div>
-          <div class="inputContainer">
-            <label class="inputLabel inputLabelUnfocused" for="mfSrvUrl">Server Base URL</label>
-            <input id="mfSrvUrl" type="url" is="emby-input" placeholder="https://jelly.example.com" autocomplete="off" />
-          </div>
-          <div class="inputContainer" style="grid-column: 1 / -1;">
-            <label class="inputLabel inputLabelUnfocused" for="mfSrvApiKey">Jellyfin API Key</label>
-            <input id="mfSrvApiKey" type="password" is="emby-input" placeholder="Paste API Key from Remote Dashboard -> API Keys" autocomplete="new-password" />
-          </div>
-          <div class="inputContainer">
-            <label class="inputLabel inputLabelUnfocused" for="mfSrvPrio">Priority (lower = higher priority)</label>
-            <input id="mfSrvPrio" type="number" is="emby-input" value="100" />
-          </div>
-          <div class="selectContainer">
-            <label class="selectLabel" for="mfSrvMode">Stream Mode</label>
-            <select id="mfSrvMode" is="emby-select" class="emby-select-withcolor emby-select">
-              <option value="proxy">proxy (through local Jellyfin)</option>
-              <option value="redirect">redirect (HTTP 302)</option>
-            </select>
-          </div>
+      <!-- To identify -->
+      <div class="mf-panel" data-panel="identify">
+        <div class="mf-card">
+          <h3 data-t="identifyTitle"></h3>
+          <p class="mf-meta" data-t="identifyHelp"></p>
+          <div id="mfUnidList"></div>
         </div>
-        <div class="mf-actions">
-          <button id="mfAddSrvBtn" type="button" is="emby-button" class="raised button-submit">
-            <span id="mfAddSrvBtnLabel">Test &amp; Add Server</span>
-          </button>
-          <button id="mfCancelEditBtn" type="button" is="emby-button" class="raised" style="display:none;">
-            <span>Cancel Edit</span>
-          </button>
-          <span id="mfSrvMsg" class="mf-msg"></span>
+        <div class="mf-card">
+          <h3 data-t="overridesTitle"></h3>
+          <div id="mfOverridesList"></div>
         </div>
       </div>
     </div>
@@ -250,451 +255,546 @@
   <script type="text/javascript">
     (function () {
       var PLUGIN_ID = '7f3b9c42-6a1e-4b8d-9e2a-5c1f8a3d7b01';
-      var currentConfig = null;
+      var FR = /^fr/i.test(navigator.language || '');
+      var T = {
+        subtitle: ['Federate your friends’ Jellyfin servers into this one.', 'Réunit les serveurs Jellyfin de tes amis dans le tien.'],
+        update: ['Update', 'Mettre à jour'],
+        restart: ['Restart Jellyfin', 'Redémarrer Jellyfin'],
+        quickSync: ['Quick sync', 'Synchro rapide'],
+        fullSync: ['Full sync', 'Synchro complète'],
+        tabServers: ['Servers', 'Serveurs'],
+        tabSettings: ['Settings', 'Réglages'],
+        tabIdentify: ['To identify', 'À identifier'],
+        addServer: ['+ Add a server', '+ Ajouter un serveur'],
+        srvName: ['Display name', 'Nom affiché'],
+        srvUrl: ['Server address', 'Adresse du serveur'],
+        srvKey: ['API key', 'Clé API'],
+        srvKeyHelp: ['Created on that server in Dashboard → API Keys.', 'À créer sur ce serveur dans Tableau de bord → Clés API.'],
+        srvPublicUrl: ['Public address (optional)', 'Adresse publique (facultatif)'],
+        srvPublicUrlHelp: ['Used by the “Source” link on item pages when the address above is internal.', 'Pour le lien « Source » des fiches, si l’adresse ci-dessus est interne.'],
+        srvPrio: ['Priority (lower first)', 'Priorité (plus petit = d’abord)'],
+        srvMode: ['Streaming', 'Lecture'],
+        modeProxy: ['Through this server (proxy)', 'Via ce serveur (proxy)'],
+        modeRedirect: ['Direct (HTTP redirect)', 'Directe (redirection HTTP)'],
+        testSave: ['Test & save', 'Tester et enregistrer'],
+        cancel: ['Cancel', 'Annuler'],
+        secLibrary: ['Library', 'Bibliothèque'],
+        strmPath: ['.strm folder for remote-only titles', 'Dossier .strm des titres présents seulement chez les amis'],
+        strmPathHelp: ['Movies/, Shows/ and Anime/ are created inside: add each one to the matching Jellyfin library. Empty = only add versions to titles you already have.', 'Movies/, Shows/ et Anime/ sont créés dedans : ajoute chacun à la bibliothèque Jellyfin correspondante. Vide = seulement ajouter des versions aux titres que tu as déjà.'],
+        localBaseUrl: ['Local Jellyfin address', 'Adresse locale de Jellyfin'],
+        localBaseUrlHelp: ['Written in the .strm files (default http://127.0.0.1:8096).', 'Écrite dans les fichiers .strm (par défaut http://127.0.0.1:8096).'],
+        skipDup: ['No .strm for titles already on disk (they get the friend’s copy as an extra version)', 'Pas de .strm pour un titre déjà sur le disque (la copie de l’ami devient une version de plus)'],
+        multiVersion: ['Add the friends’ copies as versions of your own titles', 'Ajouter les copies des amis comme versions de tes titres'],
+        secDisplay: ['Display', 'Affichage'],
+        badgeMode: ['Show the source server on movie & series pages', 'Afficher le serveur d’origine sur les fiches'],
+        badgeChip: ['As a link button, next to IMDb / TMDB', 'En pastille, à côté d’IMDb / TMDB'],
+        badgeTagline: ['As a banner above the synopsis', 'En bandeau au-dessus du résumé'],
+        badgeBoth: ['Both', 'Les deux'],
+        badgeNone: ['Nowhere', 'Nulle part'],
+        badgeHelp: ['The button opens the title on that server.', 'La pastille ouvre la fiche sur le serveur de l’ami.'],
+        tags: ['Also add a “Source: …” tag (to filter by server)', 'Ajouter aussi un tag « Source: … » (pour filtrer par serveur)'],
+        prefix: ['Label prefix', 'Préfixe du libellé'],
+        localTag: ['Tag for your own copies (optional)', 'Tag pour tes propres copies (facultatif)'],
+        secSync: ['Synchronization', 'Synchronisation'],
+        announce: ['Tell my friends’ servers right away when I add or delete a title', 'Prévenir tout de suite les serveurs des amis quand j’ajoute ou supprime un titre'],
+        announceHelp: ['Their MergerFin then fetches just that title instead of waiting for its next sync (needs this version on their side too).', 'Leur MergerFin récupère alors juste ce titre au lieu d’attendre sa prochaine synchro (il faut cette version chez eux aussi).'],
+        watchState: ['Send watched / progress / favorites back to the friends’ servers', 'Renvoyer vu / reprise / favoris aux serveurs des amis'],
+        fullInterval: ['Full re-index every (hours)', 'Synchro complète toutes les (heures)'],
+        fullIntervalHelp: ['In between, syncs only fetch what changed.', 'Entre deux, la synchro ne récupère que ce qui a changé.'],
+        grace: ['Keep a vanished title for (hours)', 'Garder un titre disparu pendant (heures)'],
+        graceHelp: ['Protects against a friend’s server hiccup.', 'Protège des petits ratés du serveur d’un ami.'],
+        guardPct: ['Hold removals above (% of a server)', 'Retenir les suppressions au-delà de (% d’un serveur)'],
+        guardPctHelp: ['A sudden big drop is applied only once confirmed.', 'Une grosse chute soudaine n’est appliquée qu’une fois confirmée.'],
+        guardSyncs: ['Confirmed after (syncs)', 'Confirmée après (synchros)'],
+        secUnidentified: ['Movies without identification', 'Films sans identification'],
+        autoIdentify: ['Look unidentified movies up on TMDb automatically', 'Chercher automatiquement les films non identifiés sur TMDb'],
+        posterFallback: ['Otherwise, reuse the friend’s poster', 'Sinon, reprendre l’affiche de l’ami'],
+        secUpdates: ['Updates', 'Mises à jour'],
+        manifestUrl: ['Plugin manifest', 'Manifeste du greffon'],
+        checkUpdate: ['Check now', 'Vérifier maintenant'],
+        save: ['Save', 'Enregistrer'],
+        saved: ['Saved.', 'Enregistré.'],
+        identifyTitle: ['Movies MergerFin could not identify', 'Films que MergerFin n’a pas su identifier'],
+        identifyHelp: ['Paste the TMDb id or the themoviedb.org link of the movie, or ignore it.', 'Colle l’identifiant TMDb ou le lien themoviedb.org du film, ou ignore-le.'],
+        tmdbPlaceholder: ['TMDb id or link', 'Id ou lien TMDb'],
+        apply: ['Apply', 'Valider'],
+        ignore: ['Ignore', 'Ignorer'],
+        nothingToIdentify: ['Nothing to identify 🎉', 'Rien à identifier 🎉'],
+        overridesTitle: ['Manual identifications', 'Identifications manuelles'],
+        noOverrides: ['None yet.', 'Aucune pour l’instant.'],
+        remove: ['Remove', 'Retirer'],
+        edit: ['Edit', 'Modifier'],
+        libraries: ['Libraries', 'Bibliothèques'],
+        enabled: ['Enabled', 'Activé'],
+        priority: ['Priority', 'Priorité'],
+        noServers: ['No server yet: add your friends’ servers.', 'Aucun serveur : ajoute ceux de tes amis.'],
+        syncing: ['Syncing…', 'Synchro en cours…'],
+        notSynced: ['Not synced yet', 'Pas encore synchronisé'],
+        sources: ['{0} titles from friends ({1} movies, {2} episodes)', '{0} titres chez les amis ({1} films, {2} épisodes)'],
+        lastRun: ['Last sync {0}', 'Dernière synchro {0}'],
+        lastChange: ['last change {0}', 'dernier changement {0}'],
+        items: ['{0} titles', '{0} titres'],
+        online: ['online', 'en ligne'],
+        offline: ['unreachable', 'injoignable'],
+        disabled: ['disabled', 'désactivé'],
+        pushOn: ['instant updates', 'mises à jour instantanées'],
+        pushOff: ['no instant updates (older MergerFin)', 'pas de mise à jour instantanée (ancien MergerFin)'],
+        full: ['full', 'complète'],
+        incremental: ['quick', 'rapide'],
+        updateTitle: ['MergerFin {0} is available', 'MergerFin {0} est disponible'],
+        updateSub: ['You have {0}.', 'Tu as la {0}.'],
+        installing: ['Installing…', 'Installation…'],
+        installed: ['Installed: restart Jellyfin to use it.', 'Installée : redémarre Jellyfin pour l’utiliser.'],
+        upToDate: ['Up to date ({0}).', 'À jour ({0}).'],
+        confirmRestart: ['Restart Jellyfin now? Current playbacks will stop.', 'Redémarrer Jellyfin maintenant ? Les lectures en cours seront coupées.'],
+        confirmRemove: ['Remove {0}? Its titles disappear at the next sync.', 'Retirer {0} ? Ses titres disparaissent à la prochaine synchro.'],
+        addTitle: ['Add a server', 'Ajouter un serveur'],
+        editTitle: ['Edit {0}', 'Modifier {0}'],
+        keepKey: ['Leave empty to keep the current key', 'Laisser vide pour garder la clé actuelle'],
+        required: ['Address and API key are required.', 'L’adresse et la clé API sont obligatoires.'],
+        testing: ['Testing…', 'Test en cours…'],
+        testFailed: ['Connection failed.', 'Connexion impossible.'],
+        savedServer: ['Saved {0} (Jellyfin {1}, {2} ms).', '{0} enregistré (Jellyfin {1}, {2} ms).'],
+        libsHelp: ['Where each library of this server goes (Auto recognizes anime, movies and shows).', 'Où va chaque bibliothèque de ce serveur (Auto reconnaît animés, films et séries).'],
+        libsSaved: ['Saved: the next sync re-indexes this server.', 'Enregistré : la prochaine synchro réindexe ce serveur.'],
+        loading: ['Loading…', 'Chargement…'],
+        libsError: ['Could not read the libraries of this server.', 'Impossible de lire les bibliothèques de ce serveur.'],
+        custom: ['Custom folder…', 'Dossier perso…'],
+        ignoreLib: ['Ignore', 'Ignorer'],
+        folderName: ['Folder name', 'Nom du dossier'],
+        syncStarted: ['Sync started.', 'Synchro lancée.'],
+        hasPoster: ['friend’s poster used', 'affiche de l’ami utilisée'],
+        skipped: ['ignored', 'ignoré'],
+        justNow: ['just now', 'à l’instant'],
+        minAgo: ['{0} min ago', 'il y a {0} min'],
+        hAgo: ['{0} h ago', 'il y a {0} h'],
+        dAgo: ['{0} d ago', 'il y a {0} j']
+      };
 
-      function esc(s) {
-        var d = document.createElement('div');
-        d.textContent = s == null ? '' : String(s);
-        return d.innerHTML;
-      }
-
-      function apiCall(path, method, body) {
-        var url = ApiClient.getUrl(path);
-        var opts = {
-          type: method || 'GET',
-          url: url,
-          dataType: 'json'
-        };
-        if (body !== undefined && body !== null) {
-          opts.data = JSON.stringify(body);
-          opts.contentType = 'application/json';
-        }
-        return ApiClient.ajax(opts);
-      }
-
-      function refreshStatus(page) {
-        return apiCall('MergerFin/Status', 'GET').then(function (st) {
-          var el = page.querySelector('#mfStatusText');
-          if (st.running) {
-            el.textContent = 'Syncing...';
-          } else if (st.lastSyncUtc) {
-            var warn = st.lastError ? ' [Warn: ' + st.lastError + ']' : '';
-            el.textContent = st.totalSources + ' sources (' + st.movies + ' movies, ' + st.episodes + ' episodes) — Last sync: ' + new Date(st.lastSyncUtc).toLocaleString() + warn;
-          } else {
-            el.textContent = 'Not synced yet';
-          }
-        }).catch(function () {
-          page.querySelector('#mfStatusText').textContent = 'Unavailable';
-        });
-      }
-
-      function maskKey(k) {
-        if (!k || k.length < 8) return '****';
-        return k.substring(0, 4) + '...' + k.substring(k.length - 4);
-      }
-
-      var KNOWN_TARGETS = { '': true, 'Movies': true, 'Shows': true, 'Anime': true, 'ignore': true };
-
-      function findMappingForLib(srv, lib) {
-        var maps = (srv && srv.LibraryMappings) || [];
-        for (var i = 0; i < maps.length; i++) {
-          if (maps[i].RemoteLibraryId && lib.id && maps[i].RemoteLibraryId.toLowerCase() === lib.id.toLowerCase()) {
-            return maps[i];
-          }
-        }
-        for (var j = 0; j < maps.length; j++) {
-          if (maps[j].RemoteLibraryName && lib.name && maps[j].RemoteLibraryName.toLowerCase() === lib.name.toLowerCase()) {
-            return maps[j];
-          }
-        }
-        return null;
-      }
-
-      function countActiveRules(srv) {
-        var maps = (srv && srv.LibraryMappings) || [];
-        var n = 0;
-        for (var i = 0; i < maps.length; i++) {
-          var t = (maps[i].TargetFolder || '').trim().toLowerCase();
-          if (t && t !== 'auto') n++;
-        }
-        return n;
-      }
-
-      function renderLibrariesPanel(panel, srv, libs) {
-        if (!libs || !libs.length) {
-          panel.innerHTML = '<div style="opacity:0.75;font-size:0.9em;">No video libraries reported by this server.</div>';
-          return;
-        }
-        var html = '<div style="font-size:0.88em;opacity:0.8;margin-bottom:8px;">' +
-          'Choose where each remote library writes .strm files (Auto detects Anime / Movies / Shows automatically, or pick a custom folder / Ignore).' +
-          '</div>';
-        for (var i = 0; i < libs.length; i++) {
-          var lib = libs[i];
-          var existing = findMappingForLib(srv, lib);
-          var rawTarget = existing ? (existing.TargetFolder || '').trim() : '';
-          if (rawTarget.toLowerCase() === 'auto') rawTarget = '';
-
-          var isCustom = rawTarget !== '' && !KNOWN_TARGETS[rawTarget];
-          var selectVal = isCustom ? '__custom__' : rawTarget;
-          var autoLabel = lib.autoTarget ? ('Auto (\u2192 ' + lib.autoTarget + ')') : 'Auto (Movies / Shows)';
-          var typeLabel = lib.collectionType || 'mixed';
-
-          html += '<div class="mf-lib-row" data-lib-id="' + esc(lib.id) + '" data-lib-name="' + esc(lib.name) + '">' +
-            '<div>' +
-              '<strong>' + esc(lib.name) + '</strong>' +
-              '<span style="opacity:0.65;margin-left:8px;font-size:0.85em;">(' + esc(typeLabel) + ')</span>' +
-            '</div>' +
-            '<div class="mf-lib-controls">' +
-              '<select class="mf-inline-select" data-lib-select="' + esc(lib.id) + '">' +
-                '<option value=""' + (selectVal === '' ? ' selected' : '') + '>' + esc(autoLabel) + '</option>' +
-                '<option value="Movies"' + (selectVal === 'Movies' ? ' selected' : '') + '>Movies</option>' +
-                '<option value="Shows"' + (selectVal === 'Shows' ? ' selected' : '') + '>Shows</option>' +
-                '<option value="Anime"' + (selectVal === 'Anime' ? ' selected' : '') + '>Anime</option>' +
-                '<option value="__custom__"' + (selectVal === '__custom__' ? ' selected' : '') + '>Custom folder...</option>' +
-                '<option value="ignore"' + (selectVal === 'ignore' ? ' selected' : '') + '>Ignore (do not sync)</option>' +
-              '</select>' +
-              '<input type="text" class="mf-inline-input mf-lib-custom" data-lib-custom="' + esc(lib.id) + '" placeholder="Folder name" value="' + esc(isCustom ? rawTarget : '') + '" style="' + (isCustom ? '' : 'display:none;') + '" />' +
-            '</div>' +
-          '</div>';
-        }
-        html += '<div class="mf-actions" style="margin-top:10px;">' +
-          '<button type="button" is="emby-button" class="raised button-submit" data-save-libs="' + esc(srv.Id) + '">Save Libraries</button>' +
-          '<span class="mf-msg" style="margin-top:0;" data-libs-msg="' + esc(srv.Id) + '"></span>' +
-        '</div>';
-        panel.innerHTML = html;
-      }
-
-      function renderServers(page) {
-        var list = page.querySelector('#mfServersList');
-        var servers = (currentConfig && currentConfig.Servers) || [];
-        if (!servers.length) {
-          list.innerHTML = '<div style="opacity:0.7;">No remote servers configured yet.</div>';
-          return;
-        }
-        var html = '';
-        for (var i = 0; i < servers.length; i++) {
-          var s = servers[i];
-          var key = s.ApiKey || s.AccessToken || '';
-          var mode = s.StreamMode || 'proxy';
-          var rulesCount = countActiveRules(s);
-          var rulesBadge = rulesCount > 0 ? ('<span style="opacity:0.7;margin-left:10px;font-size:0.85em;">(' + rulesCount + ' library rule' + (rulesCount > 1 ? 's' : '') + ')</span>') : '';
-          html += '<div class="mf-srv-card" data-srv-card="' + esc(s.Id) + '">' +
-            '<div class="mf-srv-top">' +
-              '<div>' +
-                '<strong style="font-size:1.05em;">' + esc(s.Name) + '</strong>' +
-                '<span style="opacity:0.75;margin-left:8px;">' + esc(s.BaseUrl) + '</span>' +
-                '<span style="opacity:0.6;margin-left:10px;font-size:0.85em;">Key: ' + esc(maskKey(key)) + '</span>' +
-                rulesBadge +
-              '</div>' +
-              '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-                '<button type="button" is="emby-button" class="raised" data-libs-server="' + esc(s.Id) + '">Libraries</button>' +
-                '<button type="button" is="emby-button" class="raised" data-edit-server="' + esc(s.Id) + '">Edit</button>' +
-                '<button type="button" is="emby-button" class="raised" data-del-server="' + esc(s.Id) + '">Remove</button>' +
-              '</div>' +
-            '</div>' +
-            '<div class="mf-srv-controls">' +
-              '<label class="mf-inline-field">Priority:' +
-                '<input type="number" class="mf-inline-input" data-prio-input="' + esc(s.Id) + '" value="' + esc(s.Priority) + '" min="1" max="9999" />' +
-              '</label>' +
-              '<label class="mf-inline-field">Mode:' +
-                '<select class="mf-inline-select" data-mode-select="' + esc(s.Id) + '">' +
-                  '<option value="proxy"' + (mode === 'proxy' ? ' selected' : '') + '>proxy</option>' +
-                  '<option value="redirect"' + (mode === 'redirect' ? ' selected' : '') + '>redirect (302)</option>' +
-                '</select>' +
-              '</label>' +
-              '<label class="mf-inline-field" style="cursor:pointer;">' +
-                '<input type="checkbox" data-enabled-chk="' + esc(s.Id) + '"' + (s.Enabled !== false ? ' checked' : '') + ' />' +
-                '<span>Enabled</span>' +
-              '</label>' +
-              '<button type="button" is="emby-button" class="raised button-submit" data-save-row="' + esc(s.Id) + '">Save</button>' +
-            '</div>' +
-            '<div class="mf-libs-panel" data-libs-panel="' + esc(s.Id) + '"></div>' +
-          '</div>';
-        }
-        list.innerHTML = html;
-      }
-
-      function resetSrvForm(page) {
-        page.querySelector('#mfEditingSrvId').value = '';
-        page.querySelector('#mfSrvFormTitle').textContent = 'Add Remote Server (API Key)';
-        page.querySelector('#mfAddSrvBtnLabel').textContent = 'Test & Add Server';
-        page.querySelector('#mfCancelEditBtn').style.display = 'none';
-        page.querySelector('#mfSrvName').value = '';
-        page.querySelector('#mfSrvUrl').value = '';
-        page.querySelector('#mfSrvApiKey').value = '';
-        page.querySelector('#mfSrvApiKey').placeholder = 'Paste API Key from Remote Dashboard -> API Keys';
-        page.querySelector('#mfSrvPrio').value = '100';
-        page.querySelector('#mfSrvMode').value = 'proxy';
-        page.querySelector('#mfSrvMsg').textContent = '';
-      }
-
-      function startEditServer(page, srv) {
-        page.querySelector('#mfEditingSrvId').value = srv.Id;
-        page.querySelector('#mfSrvFormTitle').textContent = 'Edit Remote Server — ' + srv.Name;
-        page.querySelector('#mfAddSrvBtnLabel').textContent = 'Save Server Changes';
-        page.querySelector('#mfCancelEditBtn').style.display = '';
-        page.querySelector('#mfSrvName').value = srv.Name || '';
-        page.querySelector('#mfSrvUrl').value = srv.BaseUrl || '';
-        page.querySelector('#mfSrvApiKey').value = '';
-        page.querySelector('#mfSrvApiKey').placeholder = 'Leave blank to keep existing API Key';
-        page.querySelector('#mfSrvPrio').value = String(srv.Priority || 100);
-        page.querySelector('#mfSrvMode').value = srv.StreamMode || 'proxy';
-        page.querySelector('#mfSrvMsg').textContent = '';
-        page.querySelector('#mfSrvName').focus();
-      }
-
-      function saveConfig() {
-        return ApiClient.updatePluginConfiguration(PLUGIN_ID, currentConfig).then(function () {
-          Dashboard.processPluginConfigurationUpdateResult();
-        });
-      }
-
-      function loadPage(page) {
-        Dashboard.showLoadingMsg();
-        return ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (cfg) {
-          currentConfig = cfg || {};
-          currentConfig.Servers = currentConfig.Servers || [];
-
-          page.querySelector('#mfStrmPath').value = currentConfig.StrmOutputPath || '';
-          page.querySelector('#mfLocalBaseUrl').value = currentConfig.LocalBaseUrl || 'http://127.0.0.1:8096';
-          page.querySelector('#mfEnableMultiVersion').checked = currentConfig.EnableMultiVersionInjection !== false;
-          page.querySelector('#mfSkipLocalDuplicates').checked = currentConfig.SkipLocalDuplicatesInStrm !== false;
-          page.querySelector('#mfSyncWatchState').checked = currentConfig.SyncWatchStateToUpstreams !== false;
-          page.querySelector('#mfTagWithServerName').checked = currentConfig.TagItemsWithServerName !== false;
-          page.querySelector('#mfShowServerInTagline').checked = currentConfig.ShowServerInTagline !== false;
-          page.querySelector('#mfServerTagPrefix').value = currentConfig.ServerTagPrefix != null ? currentConfig.ServerTagPrefix : 'Source: ';
-          page.querySelector('#mfLocalServerTag').value = currentConfig.LocalServerTag || '';
-
-          resetSrvForm(page);
-          renderServers(page);
-          return refreshStatus(page);
-        }).finally(function () {
-          Dashboard.hideLoadingMsg();
-        });
+      function t(k) {
+        var v = T[k] ? T[k][FR ? 1 : 0] : k;
+        for (var i = 1; i < arguments.length; i++) v = v.replace('{' + (i - 1) + '}', arguments[i]);
+        return v;
       }
 
       var page = document.querySelector('#MergerFinConfigPage');
-      page.addEventListener('pageshow', function () {
-        loadPage(page);
+      var $ = function (sel) { return page.querySelector(sel); };
+      var cfg = null;
+      var statusTimer = null;
+
+      function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; }
+
+      function api(path, method, body) {
+        var opts = { type: method || 'GET', url: ApiClient.getUrl(path), dataType: 'json' };
+        if (body !== undefined && body !== null) { opts.data = JSON.stringify(body); opts.contentType = 'application/json'; }
+        return ApiClient.ajax(opts);
+      }
+
+      function ago(iso) {
+        if (!iso) return '';
+        var s = (Date.now() - new Date(iso).getTime()) / 1000;
+        if (s < 60) return t('justNow');
+        if (s < 3600) return t('minAgo', Math.round(s / 60));
+        if (s < 86400) return t('hAgo', Math.round(s / 3600));
+        return t('dAgo', Math.round(s / 86400));
+      }
+
+      function translate() {
+        page.querySelectorAll('[data-t]').forEach(function (el) { el.textContent = t(el.getAttribute('data-t')); });
+      }
+
+      // ---------- status ----------
+      function refreshStatus() {
+        return api('MergerFin/Status').then(function (st) {
+          $('#mfVersion').textContent = st.version ? 'v' + st.version : '';
+          if (st.running) {
+            $('#mfStatusLine').textContent = t('syncing');
+          } else if (st.lastSyncUtc) {
+            $('#mfStatusLine').textContent = t('sources', st.totalSources, st.movies, st.episodes);
+          } else {
+            $('#mfStatusLine').textContent = t('notSynced');
+          }
+          var sub = [];
+          if (st.lastSyncUtc) sub.push(t('lastRun', ago(st.lastSyncUtc)));
+          if (st.lastChangeUtc) sub.push(t('lastChange', ago(st.lastChangeUtc)));
+          $('#mfStatusSub').textContent = sub.join(' · ');
+          $('#mfStatusErr').textContent = '';
+
+          var html = '';
+          (st.servers || []).forEach(function (s) {
+            var cls = !s.enabled ? 'off' : (s.online === true ? 'ok' : (s.online === false ? 'ko' : ''));
+            var state = !s.enabled ? t('disabled') : (s.online === false ? t('offline') : t('online'));
+            var bits = [state, t('items', s.items)];
+            if (s.lastSuccessUtc) bits.push(ago(s.lastSuccessUtc) + (s.lastMode ? ' (' + t(s.lastMode === 'full' ? 'full' : 'incremental') + ')' : ''));
+            var push = s.peerPush === true ? '<span class="mf-pill on">' + esc(t('pushOn')) + '</span>'
+              : (s.peerPush === null || s.peerPush === undefined ? '' : '<span class="mf-pill">' + esc(t('pushOff')) + '</span>');
+            html += '<div class="mf-srv"><span class="mf-dot ' + cls + '"></span>' +
+              '<div><strong>' + esc(s.name) + '</strong>' + push + '<div class="mf-meta">' + esc(bits.join(' · ')) + '</div></div><div></div>' +
+              (s.lastError && s.enabled ? '<div class="mf-err">' + esc(s.lastError) + '</div>' : '') + '</div>';
+          });
+          $('#mfServerStatus').innerHTML = html;
+
+          var n = st.unidentified || 0;
+          $('#mfUnidCount').style.display = n ? '' : 'none';
+          $('#mfUnidCount').textContent = n;
+
+          clearTimeout(statusTimer);
+          statusTimer = setTimeout(refreshStatus, st.running ? 3000 : 30000);
+        }).catch(function () {
+          $('#mfStatusLine').textContent = '—';
+        });
+      }
+
+      function startSync(mode) {
+        api('MergerFin/Sync?mode=' + mode, 'POST').then(function () {
+          Dashboard.alert(t('syncStarted'));
+          setTimeout(refreshStatus, 1500);
+        });
+      }
+
+      // ---------- updates ----------
+      function showUpdate(u) {
+        var card = $('#mfUpdateCard');
+        if (u.installed || u.restartRequired) {
+          card.style.display = '';
+          $('#mfUpdateTitle').textContent = t('installed');
+          $('#mfUpdateSub').textContent = '';
+          $('#mfUpdateBtn').style.display = 'none';
+          $('#mfRestartBtn').style.display = '';
+          $('#mfUpdateLog').textContent = '';
+          return;
+        }
+        if (!u.updateAvailable) { card.style.display = 'none'; return; }
+        card.style.display = '';
+        $('#mfUpdateTitle').textContent = t('updateTitle', u.latest);
+        $('#mfUpdateSub').textContent = t('updateSub', u.current);
+        $('#mfUpdateLog').textContent = u.changelog || '';
+        $('#mfUpdateBtn').style.display = '';
+        $('#mfRestartBtn').style.display = 'none';
+      }
+
+      function checkUpdate(force) {
+        return api('MergerFin/Update' + (force ? '?force=true' : '')).then(function (u) {
+          showUpdate(u);
+          return u;
+        });
+      }
+
+      // ---------- servers ----------
+      var KNOWN = { '': 1, 'Movies': 1, 'Shows': 1, 'Anime': 1, 'ignore': 1 };
+
+      function findSrv(id) {
+        for (var i = 0; i < cfg.Servers.length; i++) if (cfg.Servers[i].Id === id) return cfg.Servers[i];
+        return null;
+      }
+
+      function renderServers() {
+        var list = $('#mfServersList');
+        if (!cfg.Servers.length) { list.innerHTML = '<div class="mf-empty">' + esc(t('noServers')) + '</div>'; return; }
+        list.innerHTML = cfg.Servers.map(function (s) {
+          return '<div class="mf-scard" data-srv="' + esc(s.Id) + '">' +
+            '<div class="mf-scard-top"><div><strong>' + esc(s.Name) + '</strong> <span class="mf-meta">' + esc(s.BaseUrl) + '</span></div>' +
+            '<div class="mf-btns">' +
+              '<button is="emby-button" type="button" class="raised" data-act="libs">' + esc(t('libraries')) + '</button>' +
+              '<button is="emby-button" type="button" class="raised" data-act="edit">' + esc(t('edit')) + '</button>' +
+              '<button is="emby-button" type="button" class="raised" data-act="remove">' + esc(t('remove')) + '</button>' +
+            '</div></div>' +
+            '<div class="mf-inline">' +
+              '<label><input type="checkbox" data-field="Enabled"' + (s.Enabled !== false ? ' checked' : '') + ' /> ' + esc(t('enabled')) + '</label>' +
+              '<label>' + esc(t('priority')) + ' <input class="mf-in num" type="number" data-field="Priority" value="' + esc(s.Priority) + '" /></label>' +
+              '<label>' + esc(t('srvMode')) + ' <select class="mf-in" data-field="StreamMode">' +
+                '<option value="proxy"' + (s.StreamMode !== 'redirect' ? ' selected' : '') + '>' + esc(t('modeProxy')) + '</option>' +
+                '<option value="redirect"' + (s.StreamMode === 'redirect' ? ' selected' : '') + '>' + esc(t('modeRedirect')) + '</option>' +
+              '</select></label>' +
+            '</div>' +
+            '<div class="mf-libs" data-libs></div>' +
+          '</div>';
+        }).join('');
+      }
+
+      function renderLibs(panel, srv, libs) {
+        if (!libs || !libs.length) { panel.innerHTML = '<div class="mf-empty">—</div>'; return; }
+        var maps = srv.LibraryMappings || [];
+        function mapping(lib) {
+          for (var i = 0; i < maps.length; i++) {
+            if ((maps[i].RemoteLibraryId || '').toLowerCase() === (lib.id || '').toLowerCase()) return maps[i];
+          }
+          for (var j = 0; j < maps.length; j++) {
+            if ((maps[j].RemoteLibraryName || '').toLowerCase() === (lib.name || '').toLowerCase()) return maps[j];
+          }
+          return null;
+        }
+        var html = '<div class="mf-meta" style="margin-bottom:6px;">' + esc(t('libsHelp')) + '</div>';
+        libs.forEach(function (lib) {
+          var m = mapping(lib);
+          var target = m ? (m.TargetFolder || '').trim() : '';
+          if (target.toLowerCase() === 'auto') target = '';
+          var custom = target !== '' && !KNOWN[target];
+          var val = custom ? '__custom__' : target;
+          function opt(v, label) { return '<option value="' + v + '"' + (val === v ? ' selected' : '') + '>' + esc(label) + '</option>'; }
+          html += '<div class="mf-lib" data-lib-id="' + esc(lib.id) + '" data-lib-name="' + esc(lib.name) + '">' +
+            '<div><strong>' + esc(lib.name) + '</strong> <span class="mf-meta">' + esc(lib.collectionType || '') + '</span></div>' +
+            '<div class="mf-btns"><select class="mf-in" data-lib-select>' +
+              opt('', 'Auto' + (lib.autoTarget ? ' (→ ' + lib.autoTarget + ')' : '')) + opt('Movies', 'Movies') + opt('Shows', 'Shows') + opt('Anime', 'Anime') +
+              opt('__custom__', t('custom')) + opt('ignore', t('ignoreLib')) +
+            '</select><input class="mf-in" data-lib-custom placeholder="' + esc(t('folderName')) + '" value="' + esc(custom ? target : '') + '" style="' + (custom ? '' : 'display:none;') + '" /></div></div>';
+        });
+        html += '<div class="mf-btns" style="margin-top:10px;"><button is="emby-button" type="button" class="raised button-submit" data-act="saveLibs">' + esc(t('save')) + '</button><span class="mf-msg" data-libs-msg></span></div>';
+        panel.innerHTML = html;
+      }
+
+      function openForm(srv) {
+        $('#mfSrvForm').classList.add('open');
+        $('#mfEditingSrvId').value = srv ? srv.Id : '';
+        $('#mfSrvFormTitle').textContent = srv ? t('editTitle', srv.Name) : t('addTitle');
+        $('#mfSrvName').value = srv ? srv.Name || '' : '';
+        $('#mfSrvUrl').value = srv ? srv.BaseUrl || '' : '';
+        $('#mfSrvPublicUrl').value = srv ? srv.PublicUrl || '' : '';
+        $('#mfSrvApiKey').value = '';
+        $('#mfSrvApiKey').placeholder = srv ? t('keepKey') : '';
+        $('#mfSrvPrio').value = String(srv ? srv.Priority || 100 : 100);
+        $('#mfSrvMode').value = srv ? srv.StreamMode || 'proxy' : 'proxy';
+        $('#mfSrvMsg').textContent = '';
+        $('#mfSrvName').focus();
+      }
+
+      function closeForm() { $('#mfSrvForm').classList.remove('open'); }
+
+      function saveConfig() {
+        return ApiClient.updatePluginConfiguration(PLUGIN_ID, cfg).then(function (r) {
+          Dashboard.processPluginConfigurationUpdateResult(r);
+        });
+      }
+
+      // ---------- identification ----------
+      function renderOverrides() {
+        var list = cfg.TitleOverrides || [];
+        $('#mfOverridesList').innerHTML = list.length ? list.map(function (o, i) {
+          var what = o.Skip ? t('skipped') : ('TMDb ' + o.TmdbId + (o.Title ? ' — ' + o.Title : ''));
+          return '<div class="mf-unid"><div><strong>' + esc(o.Match) + '</strong><div class="mf-meta">' + esc(what) + '</div></div>' +
+            '<div class="mf-btns"><button is="emby-button" type="button" class="raised" data-ov-del="' + i + '">' + esc(t('remove')) + '</button></div></div>';
+        }).join('') : '<div class="mf-empty">' + esc(t('noOverrides')) + '</div>';
+      }
+
+      function refreshUnidentified() {
+        return api('MergerFin/Unidentified').then(function (list) {
+          $('#mfUnidList').innerHTML = (list && list.length) ? list.map(function (u) {
+            var meta = (u.servers || []).join(', ') + (u.hasRemotePoster ? ' · ' + t('hasPoster') : '');
+            return '<div class="mf-unid" data-key="' + esc(u.key) + '"><div><strong>' + esc(u.key) + '</strong><div class="mf-meta">' + esc(meta) + '</div></div>' +
+              '<div class="mf-btns"><input class="mf-in" data-tmdb placeholder="' + esc(t('tmdbPlaceholder')) + '" />' +
+              '<button is="emby-button" type="button" class="raised button-submit" data-unid="apply">' + esc(t('apply')) + '</button>' +
+              '<button is="emby-button" type="button" class="raised" data-unid="skip">' + esc(t('ignore')) + '</button></div></div>';
+          }).join('') : '<div class="mf-empty">' + esc(t('nothingToIdentify')) + '</div>';
+        });
+      }
+
+      function addOverride(o) {
+        cfg.TitleOverrides = (cfg.TitleOverrides || []).filter(function (x) { return (x.Match || '').toLowerCase() !== o.Match.toLowerCase(); });
+        cfg.TitleOverrides.push(o);
+        return saveConfig().then(function () {
+          renderOverrides();
+          return api('MergerFin/Sync?mode=local', 'POST');
+        }).then(function () {
+          setTimeout(function () { refreshUnidentified(); refreshStatus(); }, 4000);
+        });
+      }
+
+      // ---------- load ----------
+      function load() {
+        Dashboard.showLoadingMsg();
+        return ApiClient.getPluginConfiguration(PLUGIN_ID).then(function (c) {
+          cfg = c || {};
+          cfg.Servers = cfg.Servers || [];
+          cfg.TitleOverrides = cfg.TitleOverrides || [];
+          $('#mfStrmPath').value = cfg.StrmOutputPath || '';
+          $('#mfLocalBaseUrl').value = cfg.LocalBaseUrl || 'http://127.0.0.1:8096';
+          $('#mfSkipLocalDuplicates').checked = cfg.SkipLocalDuplicatesInStrm !== false;
+          $('#mfEnableMultiVersion').checked = cfg.EnableMultiVersionInjection !== false;
+          $('#mfBadgeMode').value = cfg.ServerBadgeMode || 'chip';
+          $('#mfTagWithServerName').checked = cfg.TagItemsWithServerName !== false;
+          $('#mfServerTagPrefix').value = cfg.ServerTagPrefix != null ? cfg.ServerTagPrefix : 'Source: ';
+          $('#mfLocalServerTag').value = cfg.LocalServerTag || '';
+          $('#mfAnnounce').checked = cfg.AnnounceChangesToPeers !== false;
+          $('#mfSyncWatchState').checked = cfg.SyncWatchStateToUpstreams !== false;
+          $('#mfFullInterval').value = cfg.FullSyncIntervalHours != null ? cfg.FullSyncIntervalHours : 6;
+          $('#mfGrace').value = cfg.RemovalGraceHours != null ? cfg.RemovalGraceHours : 2;
+          $('#mfGuardPct').value = cfg.MassRemovalGuardPercent != null ? cfg.MassRemovalGuardPercent : 30;
+          $('#mfGuardSyncs').value = cfg.MassRemovalConfirmSyncs != null ? cfg.MassRemovalConfirmSyncs : 3;
+          $('#mfAutoIdentify').checked = cfg.AutoIdentifyMovies !== false;
+          $('#mfPosterFallback').checked = cfg.UseRemotePosterFallback !== false;
+          $('#mfManifestUrl').value = cfg.UpdateManifestUrl || '';
+          renderServers();
+          renderOverrides();
+          closeForm();
+          refreshUnidentified();
+          checkUpdate(false);
+          return refreshStatus();
+        }).finally(function () { Dashboard.hideLoadingMsg(); });
+      }
+
+      translate();
+      page.addEventListener('pageshow', load);
+      page.addEventListener('pagehide', function () { clearTimeout(statusTimer); });
+
+      // tabs
+      page.querySelectorAll('.mf-tab').forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          page.querySelectorAll('.mf-tab').forEach(function (x) { x.classList.toggle('active', x === tab); });
+          page.querySelectorAll('.mf-panel').forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-panel') === tab.getAttribute('data-tab')); });
+        });
       });
 
-      page.querySelector('#mfGeneralForm').addEventListener('submit', function (e) {
+      $('#mfQuickSyncBtn').addEventListener('click', function () { startSync('quick'); });
+      $('#mfFullSyncBtn').addEventListener('click', function () { startSync('full'); });
+
+      $('#mfUpdateBtn').addEventListener('click', function () {
+        $('#mfUpdateLog').textContent = t('installing');
+        api('MergerFin/Update', 'POST').then(function (u) {
+          if (u.error) { $('#mfUpdateLog').textContent = u.error; return; }
+          showUpdate(u);
+        });
+      });
+      $('#mfRestartBtn').addEventListener('click', function () {
+        if (!confirm(t('confirmRestart'))) return;
+        api('System/Restart', 'POST').catch(function () { /* the server goes down while answering */ });
+      });
+      $('#mfCheckUpdateBtn').addEventListener('click', function () {
+        $('#mfCheckMsg').textContent = '…';
+        checkUpdate(true).then(function (u) {
+          $('#mfCheckMsg').textContent = u.error ? u.error : (u.updateAvailable ? t('updateTitle', u.latest) : t('upToDate', u.current));
+        });
+      });
+
+      // settings
+      $('#mfSettingsForm').addEventListener('submit', function (e) {
         e.preventDefault();
-        currentConfig.StrmOutputPath = page.querySelector('#mfStrmPath').value.trim();
-        currentConfig.LocalBaseUrl = page.querySelector('#mfLocalBaseUrl').value.trim() || 'http://127.0.0.1:8096';
-        currentConfig.EnableMultiVersionInjection = page.querySelector('#mfEnableMultiVersion').checked;
-        currentConfig.SkipLocalDuplicatesInStrm = page.querySelector('#mfSkipLocalDuplicates').checked;
-        currentConfig.SyncWatchStateToUpstreams = page.querySelector('#mfSyncWatchState').checked;
-        currentConfig.TagItemsWithServerName = page.querySelector('#mfTagWithServerName').checked;
-        currentConfig.ShowServerInTagline = page.querySelector('#mfShowServerInTagline').checked;
-        currentConfig.ServerTagPrefix = page.querySelector('#mfServerTagPrefix').value;
-        currentConfig.LocalServerTag = page.querySelector('#mfLocalServerTag').value.trim();
+        function num(sel, def) { var v = parseInt($(sel).value, 10); return isNaN(v) ? def : v; }
+        cfg.StrmOutputPath = $('#mfStrmPath').value.trim();
+        cfg.LocalBaseUrl = $('#mfLocalBaseUrl').value.trim() || 'http://127.0.0.1:8096';
+        cfg.SkipLocalDuplicatesInStrm = $('#mfSkipLocalDuplicates').checked;
+        cfg.EnableMultiVersionInjection = $('#mfEnableMultiVersion').checked;
+        cfg.ServerBadgeMode = $('#mfBadgeMode').value;
+        cfg.ShowServerInTagline = cfg.ServerBadgeMode === 'tagline' || cfg.ServerBadgeMode === 'both';
+        cfg.TagItemsWithServerName = $('#mfTagWithServerName').checked;
+        cfg.ServerTagPrefix = $('#mfServerTagPrefix').value;
+        cfg.LocalServerTag = $('#mfLocalServerTag').value.trim();
+        cfg.AnnounceChangesToPeers = $('#mfAnnounce').checked;
+        cfg.SyncWatchStateToUpstreams = $('#mfSyncWatchState').checked;
+        cfg.FullSyncIntervalHours = num('#mfFullInterval', 6);
+        cfg.RemovalGraceHours = num('#mfGrace', 2);
+        cfg.MassRemovalGuardPercent = num('#mfGuardPct', 30);
+        cfg.MassRemovalConfirmSyncs = num('#mfGuardSyncs', 3);
+        cfg.AutoIdentifyMovies = $('#mfAutoIdentify').checked;
+        cfg.UseRemotePosterFallback = $('#mfPosterFallback').checked;
+        cfg.UpdateManifestUrl = $('#mfManifestUrl').value.trim();
+        saveConfig().then(function () { $('#mfSettingsMsg').textContent = t('saved'); });
+      });
+
+      // server form
+      $('#mfShowAddBtn').addEventListener('click', function () { openForm(null); });
+      $('#mfCancelSrvBtn').addEventListener('click', closeForm);
+      $('#mfSaveSrvBtn').addEventListener('click', function () {
+        var msg = $('#mfSrvMsg');
+        var existing = findSrv($('#mfEditingSrvId').value);
+        var name = $('#mfSrvName').value.trim();
+        var url = $('#mfSrvUrl').value.trim().replace(/\/+$/, '');
+        var key = $('#mfSrvApiKey').value.trim() || (existing ? (existing.ApiKey || existing.AccessToken || '') : '');
+        if (!url || !key) { msg.textContent = t('required'); return; }
+        msg.textContent = t('testing');
+        api('MergerFin/Servers/Test', 'POST', { baseUrl: url, apiKey: key }).then(function (probe) {
+          if (!probe.online || probe.error) { msg.textContent = probe.error || t('testFailed'); return; }
+          var target = existing || { Id: (window.crypto && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : String(Date.now()), Enabled: true, LibraryMappings: [] };
+          target.Name = name || probe.serverName || url;
+          target.BaseUrl = url;
+          target.PublicUrl = $('#mfSrvPublicUrl').value.trim().replace(/\/+$/, '');
+          target.ApiKey = key;
+          target.AccessToken = '';
+          target.Priority = parseInt($('#mfSrvPrio').value, 10) || 100;
+          target.StreamMode = $('#mfSrvMode').value || 'proxy';
+          if (!existing) cfg.Servers.push(target);
+          return saveConfig().then(function () {
+            renderServers();
+            closeForm();
+            Dashboard.alert(t('savedServer', target.Name, probe.version, probe.latencyMs));
+          });
+        }).catch(function () { msg.textContent = t('testFailed'); });
+      });
+
+      // server list: inline fields
+      $('#mfServersList').addEventListener('change', function (e) {
+        var card = e.target.closest('[data-srv]');
+        if (!card) return;
+        if (e.target.hasAttribute('data-lib-select')) {
+          var custom = e.target.parentNode.querySelector('[data-lib-custom]');
+          custom.style.display = e.target.value === '__custom__' ? '' : 'none';
+          return;
+        }
+        var field = e.target.getAttribute('data-field');
+        if (!field) return;
+        var srv = findSrv(card.getAttribute('data-srv'));
+        if (field === 'Enabled') srv.Enabled = e.target.checked;
+        else if (field === 'Priority') srv.Priority = parseInt(e.target.value, 10) || 100;
+        else if (field === 'StreamMode') srv.StreamMode = e.target.value;
         saveConfig();
       });
 
-      page.querySelector('#mfSyncNowBtn').addEventListener('click', function () {
-        apiCall('MergerFin/Sync', 'POST').then(function () {
-          Dashboard.alert('MergerFin sync started in background.');
-          setTimeout(function () { refreshStatus(page); }, 1500);
-        }).catch(function (err) {
-          Dashboard.alert('Failed to start sync: ' + err);
-        });
-      });
-
-      page.querySelector('#mfCancelEditBtn').addEventListener('click', function () {
-        resetSrvForm(page);
-      });
-
-      page.querySelector('#mfAddSrvBtn').addEventListener('click', function () {
-        var msg = page.querySelector('#mfSrvMsg');
-        var editingId = page.querySelector('#mfEditingSrvId').value;
-        var name = page.querySelector('#mfSrvName').value.trim();
-        var baseUrl = page.querySelector('#mfSrvUrl').value.trim();
-        var apiKeyInput = page.querySelector('#mfSrvApiKey').value.trim();
-        var priority = parseInt(page.querySelector('#mfSrvPrio').value, 10) || 100;
-        var streamMode = page.querySelector('#mfSrvMode').value || 'proxy';
-
-        var existingSrv = null;
-        if (editingId) {
-          for (var i = 0; i < currentConfig.Servers.length; i++) {
-            if (currentConfig.Servers[i].Id === editingId) {
-              existingSrv = currentConfig.Servers[i];
-              break;
-            }
-          }
-        }
-
-        var effectiveKey = apiKeyInput || (existingSrv ? (existingSrv.ApiKey || existingSrv.AccessToken || '') : '');
-        if (!baseUrl || !effectiveKey) {
-          msg.textContent = 'Server Base URL and API Key are required.';
+      // server list: buttons
+      $('#mfServersList').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-act]');
+        if (!btn) return;
+        var card = btn.closest('[data-srv]');
+        var srv = findSrv(card.getAttribute('data-srv'));
+        var act = btn.getAttribute('data-act');
+        var panel = card.querySelector('[data-libs]');
+        if (act === 'edit') { openForm(srv); return; }
+        if (act === 'remove') {
+          if (!confirm(t('confirmRemove', srv.Name))) return;
+          cfg.Servers = cfg.Servers.filter(function (s) { return s.Id !== srv.Id; });
+          saveConfig().then(renderServers);
           return;
         }
-
-        msg.textContent = 'Testing API Key...';
-        apiCall('MergerFin/Servers/Test', 'POST', {
-          baseUrl: baseUrl,
-          apiKey: effectiveKey
-        }).then(function (probe) {
-          if (!probe.online || probe.error) {
-            msg.textContent = 'Error: ' + (probe.error || 'API Key rejected');
-            return;
+        if (act === 'libs') {
+          if (panel.classList.toggle('open')) {
+            panel.innerHTML = '<div class="mf-empty">' + esc(t('loading')) + '</div>';
+            api('MergerFin/Servers/' + encodeURIComponent(srv.Id) + '/Libraries').then(function (libs) {
+              renderLibs(panel, srv, libs);
+            }).catch(function () { panel.innerHTML = '<div class="mf-err">' + esc(t('libsError')) + '</div>'; });
           }
-
-          if (existingSrv) {
-            existingSrv.Name = name || probe.serverName || baseUrl;
-            existingSrv.BaseUrl = baseUrl.replace(/\/+$/, '');
-            existingSrv.ApiKey = effectiveKey;
-            existingSrv.AccessToken = '';
-            existingSrv.Priority = priority;
-            existingSrv.StreamMode = streamMode;
-          } else {
-            var newId = (window.crypto && crypto.randomUUID)
-              ? crypto.randomUUID().replace(/-/g, '')
-              : String(Date.now());
-            currentConfig.Servers.push({
-              Id: newId,
-              Name: name || probe.serverName || baseUrl,
-              BaseUrl: baseUrl.replace(/\/+$/, ''),
-              ApiKey: effectiveKey,
-              AccessToken: '',
-              Priority: priority,
-              StreamMode: streamMode,
-              Enabled: true,
-              LibraryMappings: []
-            });
-          }
-
-          return saveConfig().then(function () {
-            resetSrvForm(page);
-            msg.textContent = 'Saved "' + (name || probe.serverName) + '" (v' + probe.version + ', ' + probe.latencyMs + 'ms)!';
-            renderServers(page);
+          return;
+        }
+        if (act === 'saveLibs') {
+          var maps = [];
+          panel.querySelectorAll('.mf-lib').forEach(function (row) {
+            var v = row.querySelector('[data-lib-select]').value;
+            if (v === '__custom__') v = row.querySelector('[data-lib-custom]').value.trim();
+            if (v) maps.push({ RemoteLibraryId: row.getAttribute('data-lib-id'), RemoteLibraryName: row.getAttribute('data-lib-name'), TargetFolder: v });
           });
-        }).catch(function () {
-          msg.textContent = 'Connection test failed.';
-        });
-      });
-
-      page.querySelector('#mfServersList').addEventListener('change', function (e) {
-        var sel = e.target.closest('[data-lib-select]');
-        if (!sel) return;
-        var row = sel.closest('.mf-lib-row');
-        if (!row) return;
-        var customInput = row.querySelector('[data-lib-custom]');
-        if (customInput) {
-          customInput.style.display = sel.value === '__custom__' ? '' : 'none';
-          if (sel.value === '__custom__') customInput.focus();
+          srv.LibraryMappings = maps;
+          saveConfig().then(function () { panel.querySelector('[data-libs-msg]').textContent = t('libsSaved'); });
         }
       });
 
-      page.querySelector('#mfServersList').addEventListener('click', function (e) {
-        var libsBtn = e.target.closest('[data-libs-server]');
-        if (libsBtn) {
-          var libSrvId = libsBtn.dataset.libsServer;
-          var libCard = libsBtn.closest('[data-srv-card]');
-          var panel = libCard.querySelector('[data-libs-panel]');
-          if (panel.classList.contains('mf-open')) {
-            panel.classList.remove('mf-open');
-            return;
-          }
-          var targetSrv = null;
-          for (var k = 0; k < currentConfig.Servers.length; k++) {
-            if (currentConfig.Servers[k].Id === libSrvId) {
-              targetSrv = currentConfig.Servers[k];
-              break;
-            }
-          }
-          if (!targetSrv) return;
-          panel.classList.add('mf-open');
-          panel.innerHTML = '<div style="opacity:0.75;font-size:0.9em;">Loading remote libraries...</div>';
-          apiCall('MergerFin/Servers/' + encodeURIComponent(libSrvId) + '/Libraries', 'GET').then(function (libs) {
-            renderLibrariesPanel(panel, targetSrv, libs);
-          }).catch(function () {
-            panel.innerHTML = '<div style="color:#ff8a80;font-size:0.9em;">Failed to load libraries from remote server.</div>';
-          });
+      // identification
+      $('#mfUnidList').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-unid]');
+        if (!btn) return;
+        var row = btn.closest('[data-key]');
+        var key = row.getAttribute('data-key');
+        if (btn.getAttribute('data-unid') === 'skip') {
+          addOverride({ Match: key, TmdbId: '', Title: '', Year: null, Skip: true });
           return;
         }
-
-        var saveLibsBtn = e.target.closest('[data-save-libs]');
-        if (saveLibsBtn) {
-          var saveSrvId = saveLibsBtn.dataset.saveLibs;
-          var saveCard = saveLibsBtn.closest('[data-srv-card]');
-          var savePanel = saveCard.querySelector('[data-libs-panel]');
-          var rows = savePanel.querySelectorAll('.mf-lib-row');
-          var newMappings = [];
-          for (var r = 0; r < rows.length; r++) {
-            var rowEl = rows[r];
-            var lId = rowEl.dataset.libId || '';
-            var lName = rowEl.dataset.libName || '';
-            var selEl = rowEl.querySelector('[data-lib-select]');
-            var custEl = rowEl.querySelector('[data-lib-custom]');
-            var val = selEl ? selEl.value : '';
-            if (val === '__custom__') {
-              val = custEl ? custEl.value.trim() : '';
-            }
-            if (val) {
-              newMappings.push({
-                RemoteLibraryId: lId,
-                RemoteLibraryName: lName,
-                TargetFolder: val
-              });
-            }
-          }
-          for (var m = 0; m < currentConfig.Servers.length; m++) {
-            if (currentConfig.Servers[m].Id === saveSrvId) {
-              currentConfig.Servers[m].LibraryMappings = newMappings;
-              break;
-            }
-          }
-          var libsMsg = savePanel.querySelector('[data-libs-msg]');
-          if (libsMsg) libsMsg.textContent = 'Saving...';
-          saveConfig().then(function () {
-            if (libsMsg) libsMsg.textContent = 'Saved! Click "Sync Now" to apply.';
-          });
-          return;
-        }
-
-        var saveBtn = e.target.closest('[data-save-row]');
-        if (saveBtn) {
-          var srvId = saveBtn.dataset.saveRow;
-          var card = saveBtn.closest('[data-srv-card]');
-          for (var i = 0; i < currentConfig.Servers.length; i++) {
-            if (currentConfig.Servers[i].Id === srvId) {
-              var prioEl = card.querySelector('[data-prio-input]');
-              var modeEl = card.querySelector('[data-mode-select]');
-              var enEl = card.querySelector('[data-enabled-chk]');
-              currentConfig.Servers[i].Priority = parseInt(prioEl.value, 10) || 100;
-              currentConfig.Servers[i].StreamMode = modeEl.value || 'proxy';
-              currentConfig.Servers[i].Enabled = !!enEl.checked;
-              break;
-            }
-          }
-          saveConfig().then(function () {
-            renderServers(page);
-          });
-          return;
-        }
-
-        var editBtn = e.target.closest('[data-edit-server]');
-        if (editBtn) {
-          var editId = editBtn.dataset.editServer;
-          for (var j = 0; j < currentConfig.Servers.length; j++) {
-            if (currentConfig.Servers[j].Id === editId) {
-              startEditServer(page, currentConfig.Servers[j]);
-              break;
-            }
-          }
-          return;
-        }
-
-        var delBtn = e.target.closest('[data-del-server]');
-        if (!delBtn) return;
-        var id = delBtn.dataset.delServer;
-        currentConfig.Servers = currentConfig.Servers.filter(function (s) { return s.Id !== id; });
-        if (page.querySelector('#mfEditingSrvId').value === id) {
-          resetSrvForm(page);
-        }
+        var m = /(\d+)/.exec(row.querySelector('[data-tmdb]').value || '');
+        if (!m) { row.querySelector('[data-tmdb]').focus(); return; }
+        addOverride({ Match: key, TmdbId: m[1], Title: '', Year: null, Skip: false });
+      });
+      $('#mfOverridesList').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-ov-del]');
+        if (!btn) return;
+        cfg.TitleOverrides.splice(parseInt(btn.getAttribute('data-ov-del'), 10), 1);
         saveConfig().then(function () {
-          renderServers(page);
+          renderOverrides();
+          api('MergerFin/Sync?mode=local', 'POST');
         });
       });
     })();

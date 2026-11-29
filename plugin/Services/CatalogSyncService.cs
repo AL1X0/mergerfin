@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,14 +23,32 @@ namespace Jellyfin.Plugin.MergerFin.Services;
 /// <summary>
 /// Synchronizes catalogs from all enabled remote Jellyfin servers, updates RemoteCatalogStore,
 /// and optionally writes .strm stubs for remote-only items not already present locally.
+///
+/// Three kinds of runs:
+/// - full: re-index every item of a server (also detects removals); at most every FullSyncIntervalHours,
+///   or when the server config changed, or on demand;
+/// - incremental: only items added/re-saved on the remote since the last run (cheap, scheduled runs);
+/// - local: no remote call, only re-apply the catalog to the local library (.strm, tags), e.g. right after a
+///   local movie was added or deleted.
+/// Peers running MergerFin announce their changes (POST /MergerFin/Peer/Announce), which queues an
+/// incremental run for that server only.
 /// </summary>
 public class CatalogSyncService
 {
+    /// <summary>Incremental fetches look back this much before the previous run (clock skew between servers).</summary>
+    private static readonly TimeSpan IncrementalOverlap = TimeSpan.FromHours(1);
+
     private readonly UpstreamClient _client;
     private readonly RemoteCatalogStore _store;
     private readonly ILibraryManager _libraryManager;
+    private readonly ILibraryMonitor _libraryMonitor;
+    private readonly MovieIdentifier _identifier;
     private readonly ILogger<CatalogSyncService> _logger;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
+    private readonly ConcurrentDictionary<string, int> _massRemovalStreak = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _queueLock = new();
+    private SyncRequest? _pending;
+    private bool _pumping;
 
     private volatile bool _isRunning;
 
@@ -35,17 +56,109 @@ public class CatalogSyncService
         UpstreamClient client,
         RemoteCatalogStore store,
         ILibraryManager libraryManager,
+        ILibraryMonitor libraryMonitor,
+        MovieIdentifier identifier,
         ILogger<CatalogSyncService> logger)
     {
         _client = client;
         _store = store;
         _libraryManager = libraryManager;
+        _libraryMonitor = libraryMonitor;
+        _identifier = identifier;
         _logger = logger;
     }
 
     public bool IsRunning => _isRunning;
 
+    /// <summary>
+    /// Scheduled task / legacy entry point: incremental for every server, full where it is due.
+    /// Skipped when a run is already in progress.
+    /// </summary>
     public async Task SyncAllAsync(IProgress<double>? progress, CancellationToken ct)
+    {
+        if (!await _syncLock.WaitAsync(0, ct).ConfigureAwait(false))
+        {
+            _logger.LogInformation("MergerFin sync already in progress; skipping overlapping trigger.");
+            return;
+        }
+
+        try
+        {
+            await RunLockedAsync(SyncRequest.Auto(), progress, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Queues a run (from the UI, a peer announcement or a local library change). Requests arriving while
+    /// a run is in progress are merged and executed right after it.
+    /// </summary>
+    public void Enqueue(SyncRequest request)
+    {
+        lock (_queueLock)
+        {
+            _pending = _pending == null ? request : _pending.Merge(request);
+            if (_pumping)
+            {
+                return;
+            }
+
+            _pumping = true;
+        }
+
+        _ = Task.Run(PumpAsync);
+    }
+
+    private async Task PumpAsync()
+    {
+        try
+        {
+            // Let a burst of announcements / library events coalesce into one run.
+            await Task.Delay(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+            while (true)
+            {
+                SyncRequest? request;
+                lock (_queueLock)
+                {
+                    request = _pending;
+                    _pending = null;
+                    if (request == null)
+                    {
+                        _pumping = false;
+                        return;
+                    }
+                }
+
+                await _syncLock.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    await RunLockedAsync(request, null, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "MergerFin queued sync failed");
+                }
+                finally
+                {
+                    _syncLock.Release();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            lock (_queueLock)
+            {
+                _pumping = false;
+            }
+
+            _logger.LogError(ex, "MergerFin sync queue stopped");
+        }
+    }
+
+    private async Task RunLockedAsync(SyncRequest request, IProgress<double>? progress, CancellationToken ct)
     {
         var cfg = Plugin.Instance?.Configuration;
         if (cfg == null)
@@ -53,13 +166,8 @@ public class CatalogSyncService
             return;
         }
 
-        if (!await _syncLock.WaitAsync(0, ct).ConfigureAwait(false))
-        {
-            _logger.LogInformation("MergerFin sync already in progress; skipping overlapping trigger.");
-            return;
-        }
-
         _isRunning = true;
+        var runStart = DateTime.UtcNow;
         try
         {
             var enabledServers = cfg.Servers
@@ -69,63 +177,183 @@ public class CatalogSyncService
 
             var allSources = new List<IndexedRemoteSource>();
             var errors = new List<string>();
+            var modes = new List<string>();
+
+            // Last-known catalog, grouped by server: a server (or library) that fails this round keeps
+            // its previous items instead of being wiped (which would delete every .strm and the
+            // matching Jellyfin items, losing watch state and favorites).
+            var previousByServer = _store.GetAllSources()
+                .GroupBy(s => s.ServerId, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
 
             for (var i = 0; i < enabledServers.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
                 var srv = enabledServers[i];
-                try
+                var previous = previousByServer.TryGetValue(srv.Id, out var prev) ? prev : [];
+                var state = _store.GetServerState(srv.Id);
+
+                // Removals announced by the server itself are applied right away (no grace: the owner says it is gone).
+                if (request.Removed.TryGetValue(srv.Id, out var removedIds) && removedIds.Count > 0)
                 {
-                    var serverSources = await SyncServerItemsAsync(srv, ct).ConfigureAwait(false);
-                    allSources.AddRange(serverSources);
-                    _logger.LogInformation("MergerFin indexed {Count} remote sources from {Server}", serverSources.Count, srv.Name);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "MergerFin failed to sync server {Server}", srv.Name);
-                    errors.Add($"{srv.Name}: {ex.Message}");
+                    var before = previous.Count;
+                    previous = previous.Where(p => !removedIds.Contains(p.RemoteItemId)).ToList();
+                    if (previous.Count != before)
+                    {
+                        _logger.LogInformation("MergerFin: {Server} announced {Count} removed item(s)", srv.Name, before - previous.Count);
+                    }
                 }
 
-                progress?.Report(enabledServers.Count > 0 ? ((i + 1) * 70.0) / enabledServers.Count : 70.0);
+                var mode = request.ModeFor(srv.Id, state, ServerFingerprint(srv), cfg.FullSyncIntervalHours);
+                List<IndexedRemoteSource> serverSources;
+                if (mode == SyncMode.None)
+                {
+                    serverSources = previous;
+                }
+                else
+                {
+                    var fetchStart = DateTime.UtcNow;
+                    state.LastAttemptUtc = fetchStart;
+                    try
+                    {
+                        if (string.IsNullOrWhiteSpace(state.RemoteSystemId))
+                        {
+                            state.RemoteSystemId = await _client.FetchSystemIdAsync(srv, ct).ConfigureAwait(false);
+                        }
+
+                        var seenItemIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        var since = mode == SyncMode.Incremental ? state.LastFetchStartUtc - IncrementalOverlap : null;
+                        var fetched = await SyncServerItemsAsync(srv, previous, errors, since, seenItemIds, ct).ConfigureAwait(false);
+
+                        if (mode == SyncMode.Full)
+                        {
+                            serverSources = ApplyMassRemovalGuard(cfg, srv, previous, fetched, errors);
+                            serverSources = ApplyRemovalGrace(cfg, previous, serverSources);
+                            state.LastFullUtc = fetchStart;
+                            state.ConfigFingerprint = ServerFingerprint(srv);
+                        }
+                        else
+                        {
+                            // Replace the sources of every item the remote re-sent; keep everything else.
+                            serverSources = previous.Where(p => !seenItemIds.Contains(p.RemoteItemId)).Concat(fetched).ToList();
+                        }
+
+                        state.LastFetchStartUtc = fetchStart;
+                        state.LastSuccessUtc = DateTime.UtcNow;
+                        state.Online = true;
+                        state.LastMode = mode == SyncMode.Full ? "full" : "incremental";
+                        state.LastError = string.Empty;
+                        modes.Add($"{srv.Name}:{state.LastMode}");
+                        _logger.LogInformation(
+                            "MergerFin {Mode} sync of {Server}: {Fetched} source(s) fetched, {Count} indexed",
+                            state.LastMode, srv.Name, fetched.Count, serverSources.Count);
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        serverSources = previous;
+                        state.Online = false;
+                        state.LastError = ex.Message;
+                        _logger.LogWarning(ex, "MergerFin failed to sync server {Server}; keeping its {Count} last-known sources", srv.Name, previous.Count);
+                        errors.Add($"{srv.Name}: {ex.Message} (kept {previous.Count} last-known items)");
+                    }
+                }
+
+                foreach (var s in serverSources)
+                {
+                    // Keep display data in line with the current config (server renamed / re-prioritized).
+                    s.ServerName = srv.Name;
+                    s.ServerPriority = srv.Priority;
+                }
+
+                allSources.AddRange(serverSources);
+                progress?.Report(enabledServers.Count > 0 ? ((i + 1) * 60.0) / enabledServers.Count : 60.0);
             }
 
+            allSources = allSources
+                .GroupBy(s => s.SourceId, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .ToList();
+
+            try
+            {
+                await _identifier.ResolveAsync(allSources, cfg, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "MergerFin movie identification failed");
+            }
+
+            progress?.Report(70.0);
             _store.ReplaceAll(allSources, string.Join("; ", errors));
 
             if (!string.IsNullOrWhiteSpace(cfg.StrmOutputPath))
             {
-                WriteStrmStubsForRemoteOnlyItems(cfg, allSources, ct);
+                var unidentified = WriteStrmStubsForRemoteOnlyItems(cfg, allSources, ct);
+                if (cfg.UseRemotePosterFallback)
+                {
+                    await WriteRemotePostersAsync(cfg, unidentified, ct).ConfigureAwait(false);
+                }
+
                 await BackfillStrmRuntimesAsync(cfg.StrmOutputPath, ct).ConfigureAwait(false);
             }
 
-            if (cfg.TagItemsWithServerName || cfg.ShowServerInTagline)
+            progress?.Report(85.0);
+            if (cfg.TagItemsWithServerName || !string.Equals(cfg.ServerBadgeMode, "none", StringComparison.OrdinalIgnoreCase))
             {
                 await SyncServerOriginTagsAsync(cfg, ct).ConfigureAwait(false);
             }
 
+            _store.SetRunInfo(runStart, modes.Count > 0 ? string.Join(", ", modes) : "local");
             progress?.Report(100.0);
         }
         finally
         {
+            _store.SaveState();
             _isRunning = false;
-            _syncLock.Release();
         }
     }
 
-    private async Task<List<IndexedRemoteSource>> SyncServerItemsAsync(RemoteServerConfig srv, CancellationToken ct)
+    /// <summary>A change of URL or library routing forces a full re-index of that server.</summary>
+    private static string ServerFingerprint(RemoteServerConfig srv)
+    {
+        var sb = new StringBuilder();
+        sb.Append(srv.BaseUrl.Trim().TrimEnd('/').ToLowerInvariant());
+        foreach (var m in (srv.LibraryMappings ?? []).OrderBy(m => m.RemoteLibraryId, StringComparer.Ordinal))
+        {
+            sb.Append('|').Append(m.RemoteLibraryId).Append('=').Append(m.RemoteLibraryName).Append('>').Append(m.TargetFolder);
+        }
+
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16];
+    }
+
+    private async Task<List<IndexedRemoteSource>> SyncServerItemsAsync(
+        RemoteServerConfig srv,
+        List<IndexedRemoteSource> previous,
+        List<string> errors,
+        DateTime? since,
+        HashSet<string> seenItemIds,
+        CancellationToken ct)
     {
         List<RemoteVirtualFolderDto> libraries = [];
         try
         {
             libraries = await _client.FetchVirtualFoldersAsync(srv, ct).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
-            _logger.LogDebug(ex, "MergerFin could not list /Library/VirtualFolders on {Server}; falling back to global sync", srv.Name);
+            // Only a key that cannot list libraries justifies the global fallback. A network error or
+            // timeout must fail the whole server: the global fallback routes every item to Movies/Shows,
+            // which would move (delete + recreate) all Anime / custom-folder .strm files.
+            _logger.LogDebug(ex, "MergerFin cannot list /Library/VirtualFolders on {Server}; falling back to global sync", srv.Name);
         }
 
         if (libraries.Count == 0)
         {
-            return await SyncScopeItemsAsync(srv, parentId: null, remoteLibraryName: string.Empty, explicitTargetFolder: string.Empty, includeSeries: true, seenMediaSourceIds: null, ct).ConfigureAwait(false);
+            return await SyncScopeItemsAsync(srv, parentId: null, remoteLibraryName: string.Empty, explicitTargetFolder: string.Empty, includeSeries: true, seenMediaSourceIds: null, since, seenItemIds, ct).ConfigureAwait(false);
         }
 
         var result = new List<IndexedRemoteSource>();
@@ -137,7 +365,7 @@ public class CatalogSyncService
             var (targetFolder, ignored) = ResolveLibraryTarget(srv, lib);
             if (ignored)
             {
-                _logger.LogInformation("MergerFin skipping ignored remote library '{Library}' on {Server}", lib.Name, srv.Name);
+                _logger.LogDebug("MergerFin skipping ignored remote library '{Library}' on {Server}", lib.Name, srv.Name);
                 continue;
             }
 
@@ -151,16 +379,127 @@ public class CatalogSyncService
                     explicitTargetFolder: targetFolder,
                     includeSeries: includeSeries,
                     seenMediaSourceIds: seenMediaSourceIds,
+                    since,
+                    seenItemIds,
                     ct).ConfigureAwait(false);
                 result.AddRange(libSources);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "MergerFin failed syncing remote library '{Library}' on {Server}", lib.Name, srv.Name);
+                // Keep this library's last-known items instead of silently dropping them.
+                var kept = previous
+                    .Where(p => string.Equals(p.RemoteLibraryName, lib.Name, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                result.AddRange(kept);
+                _logger.LogWarning(ex, "MergerFin failed syncing remote library '{Library}' on {Server}; keeping {Count} last-known sources", lib.Name, srv.Name, kept.Count);
+                errors.Add($"{srv.Name}/{lib.Name}: {ex.Message} (kept {kept.Count} last-known items)");
             }
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// A sudden large drop of a server's items is far more likely a remote glitch (library being rebuilt,
+    /// drive not mounted, partial answer) than a real mass deletion. Keep the previous items until the drop
+    /// has been confirmed by several consecutive syncs.
+    /// </summary>
+    private List<IndexedRemoteSource> ApplyMassRemovalGuard(
+        PluginConfiguration cfg,
+        RemoteServerConfig srv,
+        List<IndexedRemoteSource> previous,
+        List<IndexedRemoteSource> current,
+        List<string> errors)
+    {
+        const int minimumItemsForGuard = 50;
+        var pct = Math.Clamp(cfg.MassRemovalGuardPercent, 0, 100);
+        var previousLive = previous.Count(p => p.MissingSinceUtc == null);
+        var threshold = previousLive * (100 - pct) / 100.0;
+
+        if (pct == 0 || previousLive < minimumItemsForGuard || current.Count >= threshold)
+        {
+            _massRemovalStreak.TryRemove(srv.Id, out _);
+            return current;
+        }
+
+        var streak = _massRemovalStreak.AddOrUpdate(srv.Id, 1, (_, n) => n + 1);
+        var needed = Math.Max(1, cfg.MassRemovalConfirmSyncs);
+        if (streak >= needed)
+        {
+            _logger.LogWarning(
+                "MergerFin: {Server} dropped from {Previous} to {Current} items for {Streak} consecutive syncs; applying the removal",
+                srv.Name, previousLive, current.Count, streak);
+            _massRemovalStreak.TryRemove(srv.Id, out _);
+            return current;
+        }
+
+        _logger.LogWarning(
+            "MergerFin: {Server} suddenly dropped from {Previous} to {Current} items; keeping previous items (confirmation {Streak}/{Needed})",
+            srv.Name, previousLive, current.Count, streak, needed);
+        errors.Add($"{srv.Name}: suspicious drop {previousLive} -> {current.Count} items, removal on hold ({streak}/{needed})");
+
+        // Keep everything known before, plus anything genuinely new.
+        var currentIds = new HashSet<string>(current.Select(c => c.SourceId), StringComparer.OrdinalIgnoreCase);
+        return current.Concat(previous.Where(p => !currentIds.Contains(p.SourceId))).ToList();
+    }
+
+    /// <summary>
+    /// Items that vanished from a server are kept for <c>RemovalGraceHours</c> before being dropped, unless
+    /// the same movie/episode is still offered by that server under a new source (file replaced/upgraded).
+    /// </summary>
+    private static List<IndexedRemoteSource> ApplyRemovalGrace(
+        PluginConfiguration cfg,
+        List<IndexedRemoteSource> previous,
+        List<IndexedRemoteSource> current)
+    {
+        var grace = TimeSpan.FromHours(Math.Max(0, cfg.RemovalGraceHours));
+        if (grace == TimeSpan.Zero || previous.Count == 0)
+        {
+            return current;
+        }
+
+        var currentIds = new HashSet<string>(current.Select(c => c.SourceId), StringComparer.OrdinalIgnoreCase);
+        var currentIdentities = new HashSet<string>(current.SelectMany(IdentityKeys), StringComparer.OrdinalIgnoreCase);
+        var now = DateTime.UtcNow;
+        var result = new List<IndexedRemoteSource>(current);
+
+        foreach (var p in previous)
+        {
+            if (currentIds.Contains(p.SourceId) || IdentityKeys(p).Any(currentIdentities.Contains))
+            {
+                continue;
+            }
+
+            p.MissingSinceUtc ??= now;
+            if (now - p.MissingSinceUtc.Value < grace)
+            {
+                result.Add(p);
+            }
+        }
+
+        return result;
+    }
+
+    private static IEnumerable<string> IdentityKeys(IndexedRemoteSource s)
+    {
+        var any = false;
+        foreach (var k in RemoteCatalogStore.BuildLookupKeys(s.ItemType, s.ProviderIds, s.SeriesProviderIds, s.SeasonNumber, s.EpisodeNumber))
+        {
+            any = true;
+            yield return k;
+        }
+
+        if (!any)
+        {
+            // Items without provider ids: fall back to title/year or series/season/episode.
+            yield return string.Equals(s.ItemType, "Episode", StringComparison.OrdinalIgnoreCase)
+                ? $"name:ep:{s.SeriesName}:s{s.SeasonNumber}e{s.EpisodeNumber}".ToLowerInvariant()
+                : $"name:movie:{s.Title}:{s.ProductionYear}".ToLowerInvariant();
+        }
     }
 
     private async Task<List<IndexedRemoteSource>> SyncScopeItemsAsync(
@@ -170,6 +509,8 @@ public class CatalogSyncService
         string explicitTargetFolder,
         bool includeSeries,
         HashSet<string>? seenMediaSourceIds,
+        DateTime? since,
+        HashSet<string> seenItemIds,
         CancellationToken ct)
     {
         var result = new List<IndexedRemoteSource>();
@@ -195,9 +536,11 @@ public class CatalogSyncService
         }
 
         // 2. Fetch Movies & Episodes with MediaSources + ProviderIds.
-        var mediaItems = await _client.FetchAllItemsAsync(srv, ["Movie", "Episode"], ct, parentId).ConfigureAwait(false);
+        var mediaItems = await _client.FetchAllItemsAsync(srv, ["Movie", "Episode"], ct, parentId, since).ConfigureAwait(false);
         foreach (var item in mediaItems)
         {
+            seenItemIds.Add(item.Id);
+
             if (item.MediaSources == null || item.MediaSources.Count == 0)
             {
                 continue;
@@ -313,6 +656,8 @@ public class CatalogSyncService
                     RunTimeTicks = ms.RunTimeTicks ?? item.RunTimeTicks ?? 0,
                     TargetFolder = resolvedTargetFolder,
                     RemoteLibraryName = remoteLibraryName,
+                    RemoteSeriesId = item.SeriesId ?? string.Empty,
+                    HasRemotePoster = item.ImageTags != null && item.ImageTags.ContainsKey("Primary"),
                     Streams = streams
                 });
             }
@@ -476,12 +821,17 @@ public class CatalogSyncService
         return $"[{serverName}] {detail}";
     }
 
-    private void WriteStrmStubsForRemoteOnlyItems(PluginConfiguration cfg, List<IndexedRemoteSource> allSources, CancellationToken ct)
+    /// <summary>
+    /// Writes one .strm per remote-only movie/episode, removes stale ones, and tells Jellyfin which folders
+    /// changed. Returns the folders of movies that are still unidentified (for the poster fallback).
+    /// </summary>
+    private List<(string Dir, IndexedRemoteSource Src)> WriteStrmStubsForRemoteOnlyItems(PluginConfiguration cfg, List<IndexedRemoteSource> allSources, CancellationToken ct)
     {
+        var unidentified = new List<(string Dir, IndexedRemoteSource Src)>();
         var root = cfg.StrmOutputPath.Trim();
         if (string.IsNullOrWhiteSpace(root))
         {
-            return;
+            return unidentified;
         }
 
         try
@@ -491,7 +841,7 @@ public class CatalogSyncService
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "MergerFin cannot create StrmOutputPath {Path}", root);
-            return;
+            return unidentified;
         }
 
         var localBase = (cfg.LocalBaseUrl ?? "http://127.0.0.1:8096").Trim().TrimEnd('/');
@@ -500,6 +850,7 @@ public class CatalogSyncService
         var localKeys = cfg.SkipLocalDuplicatesInStrm ? CollectLocalNonStrmKeys(root) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         var writtenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var changedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var handledCanonicalKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // If any server places a canonical item in a specialized library (e.g. "Anime" or custom folder)
@@ -522,7 +873,8 @@ public class CatalogSyncService
             }
         }
 
-        foreach (var src in allSources.OrderBy(s => s.ServerPriority).ThenByDescending(s => s.Bitrate))
+        // Items in their removal grace period come last: a live copy on another server wins the .strm.
+        foreach (var src in allSources.OrderBy(s => s.MissingSinceUtc.HasValue).ThenBy(s => s.ServerPriority).ThenByDescending(s => s.Bitrate))
         {
             ct.ThrowIfCancellationRequested();
 
@@ -568,12 +920,24 @@ public class CatalogSyncService
                 }
 
                 var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-                if (!File.Exists(strmPath) || !string.Equals(File.ReadAllText(strmPath).Trim().TrimStart('\uFEFF'), strmUrl, StringComparison.Ordinal))
+                var existed = File.Exists(strmPath);
+                if (!existed || !string.Equals(File.ReadAllText(strmPath).Trim().TrimStart('\uFEFF'), strmUrl, StringComparison.Ordinal))
                 {
                     File.WriteAllText(strmPath, strmUrl + "\n", utf8NoBom);
+                    if (!existed)
+                    {
+                        changedPaths.Add(strmPath);
+                    }
                 }
 
                 writtenFiles.Add(Path.GetFullPath(strmPath));
+
+                if (!string.IsNullOrEmpty(dir) &&
+                    string.Equals(src.ItemType, "Movie", StringComparison.OrdinalIgnoreCase) &&
+                    keys.Count == 0)
+                {
+                    unidentified.Add((dir, src));
+                }
             }
             catch (Exception ex)
             {
@@ -581,8 +945,8 @@ public class CatalogSyncService
             }
         }
 
-        // Clean up stale .strm files and empty item subfolders exclusively inside StrmOutputPath
-        // (top-level category folders like Movies/, Shows/, Anime/ are preserved).
+        // Clean up stale .strm files, then every item folder left without any .strm (with whatever we or
+        // Jellyfin put next to it: nfo, poster...). Top-level category folders (Movies/, Shows/, Anime/) stay.
         try
         {
             foreach (var existing in Directory.EnumerateFiles(root, "*.strm", SearchOption.AllDirectories))
@@ -590,41 +954,153 @@ public class CatalogSyncService
                 if (!writtenFiles.Contains(Path.GetFullPath(existing)))
                 {
                     File.Delete(existing);
+                    changedPaths.Add(existing);
                 }
             }
 
-            CleanupEmptyNestedDirectories(root);
+            CleanupItemFoldersWithoutStrm(root);
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "MergerFin stale .strm cleanup warning in {Path}", root);
         }
+
+        ReportChangesToJellyfin(root, changedPaths);
+        return unidentified;
     }
 
-    private static void CleanupEmptyNestedDirectories(string root)
+    /// <summary>
+    /// Asks Jellyfin to look at the folders that changed only, instead of waiting for a library scan.
+    /// </summary>
+    private void ReportChangesToJellyfin(string root, HashSet<string> changedPaths)
     {
-        foreach (var topLevelDir in Directory.EnumerateDirectories(root))
+        if (changedPaths.Count == 0)
         {
-            RemoveEmptySubdirectoriesRecursive(topLevelDir, deleteSelf: false);
-        }
-    }
-
-    private static void RemoveEmptySubdirectoriesRecursive(string dirPath, bool deleteSelf)
-    {
-        foreach (var sub in Directory.EnumerateDirectories(dirPath))
-        {
-            RemoveEmptySubdirectoriesRecursive(sub, deleteSelf: true);
+            return;
         }
 
-        if (deleteSelf && !Directory.EnumerateFileSystemEntries(dirPath).Any())
+        // A category folder Jellyfin does not know yet (library created while it was empty, new Anime/ folder):
+        // path reports would find no parent item to refresh, so ask for a library scan instead.
+        var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var categories = changedPaths
+            .Select(p => Path.GetFullPath(p))
+            .Where(p => p.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase))
+            .Select(p => p[fullRoot.Length..].Split(Path.DirectorySeparatorChar)[0])
+            .Where(c => c.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+        if (categories.Any(c => _libraryManager.FindByPath(Path.Combine(root, c), true) == null))
+        {
+            if (!_libraryManager.IsScanRunning)
+            {
+                _libraryManager.QueueLibraryScan();
+            }
+
+            _logger.LogInformation("MergerFin: {Count} .strm change(s); new folder for Jellyfin, library scan queued", changedPaths.Count);
+            return;
+        }
+
+        // Too many changes (first sync, big routing change): report the category folders instead.
+        IEnumerable<string> toReport = changedPaths.Count <= 300
+            ? changedPaths
+            : Directory.EnumerateDirectories(root).ToList();
+
+        foreach (var path in toReport)
         {
             try
             {
-                Directory.Delete(dirPath, recursive: false);
+                _libraryMonitor.ReportFileSystemChanged(path);
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignore transient filesystem locks during cleanup.
+                _logger.LogDebug(ex, "MergerFin could not report change of {Path}", path);
+            }
+        }
+
+        _logger.LogInformation("MergerFin: {Count} .strm change(s) reported to Jellyfin", changedPaths.Count);
+    }
+
+    /// <summary>
+    /// Unidentified remote movies: put the remote server's poster next to the .strm so Jellyfin shows it.
+    /// </summary>
+    private async Task WriteRemotePostersAsync(PluginConfiguration cfg, List<(string Dir, IndexedRemoteSource Src)> folders, CancellationToken ct)
+    {
+        var written = 0;
+        foreach (var (dir, src) in folders)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!src.HasRemotePoster ||
+                File.Exists(Path.Combine(dir, "poster.jpg")) ||
+                File.Exists(Path.Combine(dir, "folder.jpg")))
+            {
+                continue;
+            }
+
+            var srv = cfg.Servers.FirstOrDefault(s => string.Equals(s.Id, src.ServerId, StringComparison.OrdinalIgnoreCase));
+            if (srv == null)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (await _client.DownloadPrimaryImageAsync(srv, src.RemoteItemId, Path.Combine(dir, "poster.jpg"), ct).ConfigureAwait(false))
+                {
+                    written++;
+                    RefreshItemImages(dir);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogDebug(ex, "MergerFin could not fetch the remote poster of {Title}", src.Title);
+            }
+        }
+
+        if (written > 0)
+        {
+            _logger.LogInformation("MergerFin reused {Count} remote poster(s) for unidentified movies", written);
+        }
+    }
+
+    /// <summary>A new poster.jpg next to an existing item: let Jellyfin refresh that item's images.</summary>
+    private void RefreshItemImages(string dir)
+    {
+        try
+        {
+            _libraryMonitor.ReportFileSystemChanged(Path.Combine(dir, "poster.jpg"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "MergerFin could not refresh images in {Dir}", dir);
+        }
+    }
+
+    private static void CleanupItemFoldersWithoutStrm(string root)
+    {
+        foreach (var category in Directory.EnumerateDirectories(root))
+        {
+            foreach (var itemDir in Directory.EnumerateDirectories(category))
+            {
+                try
+                {
+                    if (!Directory.EnumerateFiles(itemDir, "*.strm", SearchOption.AllDirectories).Any())
+                    {
+                        Directory.Delete(itemDir, recursive: true);
+                        continue;
+                    }
+
+                    // Series: drop empty / strm-less season folders.
+                    foreach (var sub in Directory.EnumerateDirectories(itemDir))
+                    {
+                        if (!Directory.EnumerateFiles(sub, "*.strm", SearchOption.AllDirectories).Any())
+                        {
+                            Directory.Delete(sub, recursive: true);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore transient filesystem locks during cleanup.
+                }
             }
         }
     }
@@ -1015,14 +1491,30 @@ public class CatalogSyncService
 
         if (string.Equals(src.ItemType, "Movie", StringComparison.OrdinalIgnoreCase))
         {
-            var title = SanitizeFileName(src.Title);
+            // Movies the remote never identified are named after their raw file name ("Twisters.mkv (2024)"):
+            // use the TMDb title MergerFin found, or at least a cleaned-up title, so Jellyfin can match it.
+            var (rawTitle, rawYear) = (src.Title, src.ProductionYear);
+            if (src.ProviderIdsGuessed && !string.IsNullOrWhiteSpace(src.ResolvedTitle))
+            {
+                (rawTitle, rawYear) = (src.ResolvedTitle, src.ResolvedYear);
+            }
+            else if (!MovieIdentifier.HasRealIds(src))
+            {
+                var cleaned = MovieIdentifier.CleanTitle(src.Title, src.ProductionYear);
+                if (!string.IsNullOrWhiteSpace(cleaned.Title))
+                {
+                    (rawTitle, rawYear) = cleaned;
+                }
+            }
+
+            var title = SanitizeFileName(rawTitle);
             if (string.IsNullOrWhiteSpace(title))
             {
                 return null;
             }
 
             var category = string.IsNullOrWhiteSpace(baseFolder) ? "Movies" : baseFolder;
-            var yearPart = src.ProductionYear is > 1800 ? $" ({src.ProductionYear.Value})" : string.Empty;
+            var yearPart = rawYear is > 1800 ? $" ({rawYear.Value})" : string.Empty;
             var idTag = BuildProviderTag(src.ProviderIds);
             var folder = $"{title}{yearPart}{idTag}";
             return Path.Combine(root, category, folder, $"{title}{yearPart}.strm");

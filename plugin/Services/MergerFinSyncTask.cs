@@ -7,7 +7,7 @@ using MediaBrowser.Model.Tasks;
 namespace Jellyfin.Plugin.MergerFin.Services;
 
 /// <summary>
-/// Native Jellyfin Scheduled Task that syncs remote Jellyfin catalogs on a 30-minute interval.
+/// Native Jellyfin Scheduled Task that syncs remote Jellyfin catalogs: incremental runs every 15 minutes, full re-index when due.
 /// </summary>
 public class MergerFinSyncTask : IScheduledTask
 {
@@ -22,7 +22,7 @@ public class MergerFinSyncTask : IScheduledTask
 
     public string Key => "MergerFinCatalogSync";
 
-    public string Description => "Indexes movies and episodes from configured remote Jellyfin servers and updates remote versions.";
+    public string Description => "Fetches what changed on the remote Jellyfin servers (a full re-index runs every few hours) and updates remote versions.";
 
     public string Category => "MergerFin";
 
@@ -38,7 +38,7 @@ public class MergerFinSyncTask : IScheduledTask
             new TaskTriggerInfo
             {
                 Type = TaskTriggerInfoType.IntervalTrigger,
-                IntervalTicks = TimeSpan.FromMinutes(30).Ticks
+                IntervalTicks = TimeSpan.FromMinutes(15).Ticks
             }
         ];
     }
