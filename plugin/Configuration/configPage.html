@@ -168,12 +168,18 @@
           <div class="selectContainer">
             <label class="selectLabel" for="mfBadgeMode" data-t="badgeMode"></label>
             <select id="mfBadgeMode" is="emby-select">
+              <option value="auto" data-t="badgeAuto"></option>
               <option value="chip" data-t="badgeChip"></option>
               <option value="tagline" data-t="badgeTagline"></option>
               <option value="both" data-t="badgeBoth"></option>
               <option value="none" data-t="badgeNone"></option>
             </select>
             <div class="fieldDescription" data-t="badgeHelp"></div>
+          </div>
+          <div class="inputContainer" id="mfOverviewClientsBox">
+            <label class="inputLabel inputLabelUnfocused" for="mfOverviewClients" data-t="overviewClients"></label>
+            <input id="mfOverviewClients" type="text" is="emby-input" />
+            <div class="fieldDescription" data-t="overviewClientsHelp"></div>
           </div>
           <label class="emby-checkbox-label checkboxContainer"><input id="mfTagWithServerName" type="checkbox" is="emby-checkbox" /><span data-t="tags"></span></label>
           <div class="mf-grid" style="margin-top:10px;">
@@ -287,6 +293,9 @@
         multiVersion: ['Add the friends’ copies as versions of your own titles', 'Ajouter les copies des amis comme versions de tes titres'],
         secDisplay: ['Display', 'Affichage'],
         badgeMode: ['Show the source server on movie & series pages', 'Afficher le serveur d’origine sur les fiches'],
+        badgeAuto: ['Automatic: button on web-based apps, first line of the synopsis on native apps', 'Automatique : pastille sur les apps web, 1re ligne du r\u00e9sum\u00e9 sur les apps natives'],
+        overviewClients: ['Native apps that get it in the synopsis', 'Apps natives qui l\u2019affichent dans le r\u00e9sum\u00e9'],
+        overviewClientsHelp: ['Names separated by commas (part of the app name is enough). Other apps, including request apps like Jellyseerr, keep the synopsis untouched; your metadata is never modified.', 'Noms s\u00e9par\u00e9s par des virgules (un morceau du nom suffit). Les autres applications, dont les outils comme Beflix, gardent le r\u00e9sum\u00e9 intact ; tes m\u00e9tadonn\u00e9es ne sont jamais modifi\u00e9es.'],
         badgeChip: ['As a link button, next to IMDb / TMDB', 'En pastille, à côté d’IMDb / TMDB'],
         badgeTagline: ['As a banner above the synopsis', 'En bandeau au-dessus du résumé'],
         badgeBoth: ['Both', 'Les deux'],
@@ -610,7 +619,9 @@
           $('#mfLocalBaseUrl').value = cfg.LocalBaseUrl || 'http://127.0.0.1:8096';
           $('#mfSkipLocalDuplicates').checked = cfg.SkipLocalDuplicatesInStrm !== false;
           $('#mfEnableMultiVersion').checked = cfg.EnableMultiVersionInjection !== false;
-          $('#mfBadgeMode').value = cfg.ServerBadgeMode || 'chip';
+          $('#mfBadgeMode').value = cfg.ServerBadgeMode || 'auto';
+          $('#mfOverviewClients').value = cfg.OverviewClients || '';
+          $('#mfOverviewClientsBox').style.display = $('#mfBadgeMode').value === 'auto' ? '' : 'none';
           $('#mfTagWithServerName').checked = cfg.TagItemsWithServerName !== false;
           $('#mfServerTagPrefix').value = cfg.ServerTagPrefix != null ? cfg.ServerTagPrefix : 'Source : ';
           $('#mfLocalServerTag').value = cfg.LocalServerTag || '';
@@ -674,6 +685,7 @@
         cfg.SkipLocalDuplicatesInStrm = $('#mfSkipLocalDuplicates').checked;
         cfg.EnableMultiVersionInjection = $('#mfEnableMultiVersion').checked;
         cfg.ServerBadgeMode = $('#mfBadgeMode').value;
+        cfg.OverviewClients = $('#mfOverviewClients').value.trim();
         cfg.ShowServerInTagline = cfg.ServerBadgeMode === 'tagline' || cfg.ServerBadgeMode === 'both';
         cfg.TagItemsWithServerName = $('#mfTagWithServerName').checked;
         cfg.ServerTagPrefix = $('#mfServerTagPrefix').value;
@@ -688,6 +700,10 @@
         cfg.UseRemotePosterFallback = $('#mfPosterFallback').checked;
         cfg.UpdateManifestUrl = $('#mfManifestUrl').value.trim();
         saveConfig().then(function () { $('#mfSettingsMsg').textContent = t('saved'); });
+      });
+
+      $('#mfBadgeMode').addEventListener('change', function () {
+        $('#mfOverviewClientsBox').style.display = this.value === 'auto' ? '' : 'none';
       });
 
       // server form

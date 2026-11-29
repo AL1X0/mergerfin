@@ -111,16 +111,17 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
             }
             else if (!IsMergerFinCaller(context.HttpContext.Request))
             {
+                var overviewClient = IsOverviewClient(context.HttpContext, Plugin.Instance?.Configuration.OverviewClients);
                 if (value is BaseItemDto itemDto)
                 {
-                    FixItemDto(itemDto, isDetailResponse: true);
+                    FixItemDto(itemDto, isDetailResponse: true, overviewClient);
                 }
                 else if (value is QueryResult<BaseItemDto> queryResult && queryResult.Items != null)
                 {
                     var isSingle = queryResult.Items.Count == 1;
                     foreach (var item in queryResult.Items)
                     {
-                        FixItemDto(item, isDetailResponse: isSingle);
+                        FixItemDto(item, isDetailResponse: isSingle, overviewClient);
                     }
                 }
                 else if (value is IReadOnlyList<BaseItemDto> itemList)
@@ -128,7 +129,7 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
                     var isSingle = itemList.Count == 1;
                     for (var i = 0; i < itemList.Count; i++)
                     {
-                        FixItemDto(itemList[i], isDetailResponse: isSingle);
+                        FixItemDto(itemList[i], isDetailResponse: isSingle, overviewClient);
                     }
                 }
             }
@@ -177,9 +178,9 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
         SanitizeClientTransportFields(ms, sourceId, container);
     }
 
-    private void FixItemDto(BaseItemDto itemDto, bool isDetailResponse)
+    private void FixItemDto(BaseItemDto itemDto, bool isDetailResponse, bool overviewClient = false)
     {
-        ApplyServerOriginPresentation(itemDto, isDetailResponse);
+        ApplyServerOriginPresentation(itemDto, isDetailResponse, overviewClient);
 
         if (itemDto.MediaSources == null || itemDto.MediaSources.Length == 0)
         {
@@ -244,10 +245,10 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
         }
     }
 
-    private void ApplyServerOriginPresentation(BaseItemDto itemDto, bool isDetailResponse)
+    private void ApplyServerOriginPresentation(BaseItemDto itemDto, bool isDetailResponse, bool overviewClient = false)
     {
         var cfg = Plugin.Instance?.Configuration;
-        var badgeMode = (cfg?.ServerBadgeMode ?? "chip").Trim().ToLowerInvariant();
+        var badgeMode = (cfg?.ServerBadgeMode ?? "auto").Trim().ToLowerInvariant();
         if (cfg == null || (!cfg.TagItemsWithServerName && badgeMode == "none"))
         {
             return;
@@ -361,9 +362,20 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
             }
         }
 
-        if (isDetailResponse && (badgeMode == "chip" || badgeMode == "both"))
+        if (isDetailResponse && (badgeMode == "chip" || badgeMode == "both" || (badgeMode == "auto" && !overviewClient)))
         {
             AddSourceChips(cfg, itemDto, remoteServers, prefix);
+        }
+
+        // Native apps do not show the link buttons: the source goes on the first line of the synopsis,
+        // in the response only (the stored metadata is never changed).
+        if (badgeMode == "auto" && overviewClient && remoteServers.Count > 0 && !string.IsNullOrWhiteSpace(itemDto.Overview))
+        {
+            var label = (string.IsNullOrEmpty(prefix) ? string.Empty : prefix) + string.Join(" \u2022 ", remoteServers);
+            if (!itemDto.Overview.StartsWith(label, StringComparison.Ordinal))
+            {
+                itemDto.Overview = label + "\n\n" + itemDto.Overview;
+            }
         }
 
         if (isDetailResponse && (badgeMode == "tagline" || badgeMode == "both"))
@@ -383,6 +395,40 @@ public class PlaybackInfoFixFilter : IAsyncActionFilter, IAsyncResultFilter
                 itemDto.Taglines = updated;
             }
         }
+    }
+
+    /// <summary>
+    /// True when the calling app is one of the native apps listed in <c>OverviewClients</c>
+    /// (client name from the authenticated session, or from the Authorization header).
+    /// </summary>
+    internal static bool IsOverviewClient(HttpContext ctx, string? overviewClients)
+    {
+        var client = ctx.User?.FindFirst("Jellyfin-Client")?.Value;
+        if (string.IsNullOrWhiteSpace(client))
+        {
+            foreach (var header in new[] { "Authorization", "X-Emby-Authorization" })
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(ctx.Request.Headers[header].ToString(), "Client=\"(?<c>[^\"]+)\"");
+                if (m.Success)
+                {
+                    client = Uri.UnescapeDataString(m.Groups["c"].Value);
+                    break;
+                }
+            }
+        }
+
+        return MatchesClientList(client, overviewClients);
+    }
+
+    internal static bool MatchesClientList(string? client, string? list)
+    {
+        if (string.IsNullOrWhiteSpace(client) || string.IsNullOrWhiteSpace(list))
+        {
+            return false;
+        }
+
+        return list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(name => client.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

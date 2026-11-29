@@ -114,9 +114,19 @@ public class PluginConfiguration : BasePluginConfiguration
 
     /// <summary>
     /// Where the source server is shown on Movie/Series pages:
-    /// "chip" (a link button next to IMDb / TMDB), "tagline" (above the synopsis), "both" or "none".
+    /// "auto" (link button on web-based apps, first line of the synopsis on the native apps listed in
+    /// <see cref="OverviewClients"/>), "chip" (link button next to IMDb / TMDB), "tagline" (above the synopsis),
+    /// "both" (chip + tagline) or "none".
     /// </summary>
-    public string ServerBadgeMode { get; set; } = "chip";
+    public string ServerBadgeMode { get; set; } = "auto";
+
+    /// <summary>
+    /// Native apps (matched on the client name, case-insensitive, comma separated) that do not show the
+    /// link buttons: in "auto" mode they get "Source : Alix" as the first line of the synopsis instead.
+    /// Any other client (web-based apps, request apps, scripts) keeps the synopsis untouched.
+    /// </summary>
+    public string OverviewClients { get; set; } =
+        "Swiftfin, Streamyfin, Fladder, Findroid, Android TV, Infuse, Kodi, JellyCon, Roku, Wholphin, Moonfin, SenPlayer, VidHub, Yamby, OptiFin";
 
     /// <summary>
     /// Jellyfin plugin repository manifest checked for MergerFin updates.

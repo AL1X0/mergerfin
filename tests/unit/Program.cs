@@ -136,6 +136,14 @@ Check((bool)managed.Invoke(null, ["Source : Antho", "Source : ", names])!, "tags
 Check(!(bool)managed.Invoke(null, ["blender", "Source : ", names])!, "tags : les tags normaux ne sont pas touchés");
 Check(!(bool)managed.Invoke(null, ["Open Source: Alixir", "Source : ", names])!, "tags : un tag qui ressemble n'est pas touché");
 
+// 12. which apps get "Source : …" in the synopsis (auto mode)
+var match = typeof(Jellyfin.Plugin.MergerFin.Api.PlaybackInfoFixFilter).GetMethod("MatchesClientList", BindingFlags.NonPublic | BindingFlags.Static)!;
+var list = new PluginConfiguration().OverviewClients;
+bool Ov(string c) => (bool)match.Invoke(null, [c, list])!;
+Check(Ov("Swiftfin iOS") && Ov("Swiftfin iPadOS") && Ov("Streamyfin") && Ov("Fladder") && Ov("Jellyfin Android TV") && Ov("OptiFin"), "clients : apps natives -> résumé");
+Check(!Ov("Jellyfin Web") && !Ov("Jellyfin iOS") && !Ov("Jellyfin for WebOS") && !Ov("Jellyfin Android") && !Ov("Jellyfin Media Player"), "clients : apps à interface web -> pastille");
+Check(!Ov("Beflix") && !Ov("MergerFin Plugin") && !Ov("Jellyseerr") && !Ov(""), "clients : outils et inconnus -> résumé intact");
+
 Console.WriteLine(fails == 0 ? "\nTOUT EST BON" : $"\n{fails} ÉCHEC(S)");
 return fails;
 
