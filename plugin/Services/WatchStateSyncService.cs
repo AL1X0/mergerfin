@@ -453,7 +453,28 @@ public class WatchStateSyncService : IHostedService, IDisposable
         }
 
         _recentUserData[dedupKey] = now;
-        _ = Task.Run(() => PropagateUserDataAsync(e));
+
+        // End of a playback: the server that streamed it gets its position / played state from the playback
+        // reports themselves. Sending "played, position 0" on top would erase the resume point of someone
+        // watching again a movie they had already seen.
+        string? streamedBy = null;
+        if (e.SaveReason == UserDataSaveReason.PlaybackFinished)
+        {
+            if (!ReachedTheEnd(e.UserData.Played, e.UserData.PlaybackPositionTicks))
+            {
+                return;
+            }
+
+            var username = _userManager.GetUserById(e.UserId)?.Username ?? string.Empty;
+            var matches = FindRemoteMatchesForItem(e.Item).Select(m => m.SourceId)
+                .Append(StrmSourceResolver.TryGetSourceId(e.Item.Path) ?? string.Empty)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            streamedBy = _activeSessions.Values
+                .FirstOrDefault(a => string.Equals(a.LocalUsername, username, StringComparison.OrdinalIgnoreCase) && matches.Contains(a.Source.SourceId))
+                ?.Server.Id;
+        }
+
+        _ = Task.Run(() => PropagateUserDataAsync(e, streamedBy));
     }
 
     private IndexedRemoteSource? ResolveActiveRemoteSource(PlaybackProgressEventArgs e)
@@ -472,7 +493,10 @@ public class WatchStateSyncService : IHostedService, IDisposable
         return sourceId != null ? _store.GetBySourceId(sourceId) : null;
     }
 
-    private async Task PropagateUserDataAsync(UserDataSaveEventArgs e)
+    /// <summary>Stopped at the end, not in the middle of a movie already marked as played.</summary>
+    internal static bool ReachedTheEnd(bool played, long positionTicks) => played && positionTicks <= 0;
+
+    private async Task PropagateUserDataAsync(UserDataSaveEventArgs e, string? skipServerId)
     {
         try
         {
@@ -498,6 +522,11 @@ public class WatchStateSyncService : IHostedService, IDisposable
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             foreach (var group in matches.GroupBy(m => m.ServerId))
             {
+                if (string.Equals(group.Key, skipServerId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 var srv = cfg.Servers.FirstOrDefault(s => s.Enabled && string.Equals(s.Id, group.Key, StringComparison.OrdinalIgnoreCase));
                 if (srv == null)
                 {

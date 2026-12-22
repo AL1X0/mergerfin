@@ -1217,7 +1217,10 @@ public class CatalogSyncService
                 continue;
             }
 
-            var runtime = matches.FirstOrDefault(m => m.RunTimeTicks > 0)?.RunTimeTicks ?? 0;
+            // No provider id to match on (unidentified title): the .strm itself names its exact source.
+            var runtime = matches.FirstOrDefault(m => m.RunTimeTicks > 0)?.RunTimeTicks
+                ?? _store.GetBySourceId(StrmSourceResolver.TryGetSourceId(item.Path) ?? string.Empty)?.RunTimeTicks
+                ?? 0;
             if (runtime <= 0)
             {
                 continue;

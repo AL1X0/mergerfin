@@ -168,6 +168,9 @@ var f1 = (int)fp.Invoke(null, [film])!; film.Overview = "nouveau résumé"; film
 var f2 = (int)fp.Invoke(null, [film])!; film.ProviderIds["Tmdb"] = "2";
 Check(f1 == f2 && (int)fp.Invoke(null, [film])! != f2, "annonces : seul un vrai changement compte");
 
+var end = typeof(WatchStateSyncService).GetMethod("ReachedTheEnd", BindingFlags.NonPublic | BindingFlags.Static)!;
+Check((bool)end.Invoke(null, [true, 0L])! && !(bool)end.Invoke(null, [true, 500L])! && !(bool)end.Invoke(null, [false, 0L])!, "vu : seulement si le film est vraiment fini");
+
 // 17. playback events: peer endpoint, then legacy fallback without a flood
 var ph = new PlayHandler();
 var pc = new UpstreamClient(new Factory(ph), NullLogger<UpstreamClient>.Instance);

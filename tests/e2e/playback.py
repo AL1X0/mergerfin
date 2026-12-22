@@ -7,7 +7,7 @@ a owns the files; b plays them through MergerFin. Containers are removed at the 
 """
 import hashlib, http.client, json, os, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
 
-DIST, PLUGINS, W = [os.path.abspath(p) for p in sys.argv[1:4]]
+DIST, PLUGINS, W = ([os.path.abspath(p) for p in sys.argv[1:4]] + [""] * 3)[:3]
 IMG = "jellyfin/jellyfin:latest"
 PORT = {"a": 18096, "b": 18097}
 PID = "7f3b9c42-6a1e-4b8d-9e2a-5c1f8a3d7b01"
@@ -51,7 +51,7 @@ def boot(s, name):
 def configure(s, peer, strm):
     c = call(s, f"/Plugins/{PID}/Configuration")
     c["Servers"] = [{"Id": "peer" + peer, "Name": peer.upper(), "BaseUrl": f"http://{peer}:8096", "ApiKey": key[peer], "Priority": 100, "StreamMode": "proxy", "Enabled": True, "LibraryMappings": []}]
-    c["StrmOutputPath"] = strm
+    c["StrmOutputPath"] = strm; c["ExcludeFromIntroSkipper"] = False
     call(s, f"/Plugins/{PID}/Configuration", c)
 def library(s, name, kind, path):
     call(s, f"/Library/VirtualFolders?name={name}&collectionType={kind}&paths={path}&refreshLibrary=false",
@@ -67,42 +67,53 @@ def main():
         os.makedirs(f"{W}/{s}/config/plugins", exist_ok=True)
         for d in [DIST + "/" + x for x in os.listdir(DIST) if x.startswith("MergerFin_")] + [PLUGINS + "/" + x for x in os.listdir(PLUGINS)]:
             shutil.copytree(d, f"{W}/{s}/config/plugins/{os.path.basename(d)}")
-    os.makedirs(f"{W}/a/media/Films/Film Test (2020)"); os.makedirs(f"{W}/a/media/Series/Serie Test/Season 01")
+    os.makedirs(f"{W}/a/media/Films/Film Test (2020)"); os.makedirs(f"{W}/a/media/Films/Film Partage (2022) [tmdbid-999998]"); os.makedirs(f"{W}/b/media/Local/Film Partage (2022) [tmdbid-999998]"); os.makedirs(f"{W}/a/media/Series/Serie Test [tmdbid-999999]/Season 01")
     for d in ("Movies", "Shows"): os.makedirs(f"{W}/b/config/mergerfin-strm/{d}")
     meta = ";FFMETADATA1\n" + "".join(f"[CHAPTER]\nTIMEBASE=1/1\nSTART={a}\nEND={b}\ntitle={t}\n" for a, b, t in ((0, 5, "Debut"), (5, 35, "Intro"), (35, 90, "Episode")))
     open(f"{W}/a/media/chap.txt", "w").write(meta)
     gen = "F=/usr/lib/jellyfin-ffmpeg/ffmpeg; $F -loglevel error -y -f lavfi -i testsrc2=duration=90:size=640x360:rate=24 -f lavfi -i sine=duration=90 -c:v libx264 -preset ultrafast -b:v 3M -c:a aac '/m/Films/Film Test (2020)/Film Test (2020).mkv'; " \
-          "for n in 1 2 3; do $F -loglevel error -y -i '/m/Films/Film Test (2020)/Film Test (2020).mkv' -i /m/chap.txt -map 0 -map_metadata 1 -map_chapters 1 -c copy \"/m/Series/Serie Test/Season 01/Serie Test S01E0$n.mkv\"; done"
+          "for n in 1 2 3; do $F -loglevel error -y -i '/m/Films/Film Test (2020)/Film Test (2020).mkv' -i /m/chap.txt -map 0 -map_metadata 1 -map_chapters 1 -c copy \"/m/Series/Serie Test [tmdbid-999999]/Season 01/Serie Test S01E0$n.mkv\"; done"
     sh("docker", "run", "--rm", "-v", f"{W}/a/media:/m", "--entrypoint", "sh", IMG, "-c", gen)
+    film = f"{W}/a/media/Films/Film Test (2020)/Film Test (2020).mkv"
+    for d in ("a/media/Films", "b/media/Local"):
+        shutil.copy(film, f"{W}/{d}/Film Partage (2022) [tmdbid-999998]/Film Partage (2022).mkv")
     sh("docker", "network", "create", "mfe2e")
     for s in "ab":
         sh("docker", "run", "-d", "--name", f"mfe2e-{s}", "--memory", "600m", "--network", "mfe2e", "--network-alias", s, "-p", f"127.0.0.1:{PORT[s]}:8096",
-           "-v", f"{W}/{s}/config:/config", *(["-v", f"{W}/a/media:/media"] if s == "a" else []), IMG)
+           "-v", f"{W}/{s}/config:/config", "-v", f"{W}/{s}/media:/media", IMG)
     ts = [threading.Thread(target=boot, args=x) for x in (("a", "A-test"), ("b", "B-test"))]
     [t.start() for t in ts]; [t.join() for t in ts]
-    sc = call("a", "/System/Configuration"); sc["MinResumeDurationSeconds"] = 0; call("a", "/System/Configuration", sc)  # 90 s test movie
+    for s in "ab":
+        sc = call(s, "/System/Configuration"); sc["MinResumeDurationSeconds"] = 0; call(s, "/System/Configuration", sc)  # 90 s test movie
     configure("a", "b", ""); configure("b", "a", "/config/mergerfin-strm")
     library("a", "Films", "movies", "/media/Films"); library("a", "Series", "tvshows", "/media/Series")
     call("a", "/Library/Refresh", method="POST")
     # ids on the owner so both sides match without internet; runtimes and stills come from its scan
     until(lambda: len(items("a", "Episode")) == 3 and all(i.get("RunTimeTicks") and i["ImageTags"].get("Primary") for i in items("a", "Episode") + items("a", "Movie")), 90)
     task("a", "Detect and Analyze Media Segments")
-    ep_a = sorted(items("a", "Episode"), key=lambda i: i["Path"])[0]; mv_a = items("a", "Movie")[0]
+    ep_a = sorted(items("a", "Episode"), key=lambda i: i["Path"])[0]; mv_a = [i for i in items("a", "Movie") if "Film Test" in i["Path"]][0]
     seg_a = until(lambda: call("a", f"/MediaSegments/{ep_a['Id']}", token=key["a"])["Items"], 20)
     print("     segments chez A :", [(x["Type"], x["StartTicks"] // 10**7, x["EndTicks"] // 10**7) for x in seg_a or []])
 
+    library("b", "Local", "movies", "/media/Local"); call("b", "/Library/Refresh", method="POST")
+    until(lambda: items("b", "Movie"), 40); until(lambda: call("b", "/ScheduledTasks?isHidden=false") and not any(t["State"] == "Running" for t in call("b", "/ScheduledTasks")), 40)
     library("b", "Films", "movies", "/config/mergerfin-strm/Movies"); library("b", "Series", "tvshows", "/config/mergerfin-strm/Shows")
     call("b", "/MergerFin/Sync?mode=full", method="POST")
-    ok = until(lambda: len(items("b", "Episode")) == 3 and len(items("b", "Movie")) == 1, 60)
-    check(bool(ok), "synchro : 1 film et 3 épisodes chez B")
-    ep_b = sorted(items("b", "Episode"), key=lambda i: i["Path"])[0]; mv_b = items("b", "Movie")[0]
+    ok = until(lambda: len(items("b", "Episode")) == 3 and len(items("b", "Movie")) == 2, 60)
+    check(bool(ok), "synchro : films et 3 épisodes chez B")
+    ep_b = sorted(items("b", "Episode"), key=lambda i: i["Path"])[0]; mv_b = [i for i in items("b", "Movie") if "Film Test" in i["Path"]][0]
 
-    # --- Intro Skipper
-    until(lambda: call("b", f"/Plugins/{ISID}/Configuration")["PathExclusions"], 5)
+    # --- Intro Skipper: first the real failure, then the fix
+    call("b", "/MergerFin/Sync?mode=local", method="POST")
+    check(bool(until(lambda: all(i.get("RunTimeTicks") for i in items("b", "Episode") + items("b", "Movie")), 30)), "durées : connues chez B, même sans identifiant TMDb")
+    task("b", "Detect and Analyze Media Segments"); n = log("b").count("Chromaprint returned 0")
+    check(n > 0, f"Intro Skipper : panne reproduite sans l'exclusion ({n} avertissements)")
+    c = call("b", f"/Plugins/{PID}/Configuration"); c["ExcludeFromIntroSkipper"] = True; call("b", f"/Plugins/{PID}/Configuration", c)
+    call("b", "/MergerFin/Sync?mode=local", method="POST")
+    until(lambda: call("b", f"/Plugins/{ISID}/Configuration")["PathExclusions"], 15)
     check(call("b", f"/Plugins/{ISID}/Configuration")["PathExclusions"] == ["/config/mergerfin-strm"], "Intro Skipper : dossier .strm exclu chez B")
     task("b", "Detect and Analyze Media Segments")
-    # NB: the 90 s test episodes never trigger the fingerprinting, with or without the exclusion, so this scenario
-    # only proves that the setting is written; the effect has to be checked on a real library.
+    check(log("b").count("Chromaprint returned 0") == n and "Enumerating library Local" in log("b").replace('"', ""), "Intro Skipper : plus aucune analyse des .strm, bibliothèques locales toujours parcourues")
     task("b", "TaskExtractMediaSegments")
     seg_b = call("b", f"/MediaSegments/{ep_b['Id']}")["Items"]
     strip = lambda l: sorted((x["Type"], x["StartTicks"], x["EndTicks"]) for x in l or [])
@@ -163,8 +174,10 @@ def main():
     errs = [l for s in "ab" for l in log(s).splitlines() if "[ERR]" in l]
     print("     erreurs dans les journaux :", len(errs), *errs[:4], sep="\n       " if errs else " ")
 
-try:
-    main()
-finally:
-    if not os.environ.get("KEEP"): cleanup()
-print("\nTOUT EST BON" if not fails else f"\n{fails} ÉCHEC(S)"); sys.exit(fails)
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        if not os.environ.get("KEEP"): cleanup()
+    json.dump({"tok": tok, "key": key}, open(f"{W}/tokens.json", "w"))
+    print("\nTOUT EST BON" if not fails else f"\n{fails} ÉCHEC(S)"); sys.exit(fails)
