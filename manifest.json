@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "0.1.20.0",
+        "changelog": "- Lecture au nom du bon utilisateur : le serveur qui possède le fichier voit une seule session, avec l'utilisateur du même nom, une ouverture, des progressions et un arrêt. Fini les « User null », les erreurs en boucle de Playback Reporting et les statistiques anonymes. Il faut la 0.1.20 des deux côtés ; sinon l'ancien mode reste actif, avec beaucoup moins de relances.\n- Reprise conservée : revoir un film déjà vu et l'arrêter au milieu n'efface plus la reprise chez l'ami.\n- Passer l'intro / le générique sur les titres des amis : les segments déjà calculés par leur serveur sont repris, sans analyse locale.\n- Intro Skipper : le dossier .strm est ajouté à ses chemins exclus (réglage désactivable). Les fichiers locaux restent analysés.\n- Vignettes d'épisodes : quand Jellyfin n'en trouve pas, l'image du serveur de l'ami est reprise (sinon Thumb, sinon affiche de la saison).\n- Moins de charge : un scan ne fait plus annoncer des centaines d'épisodes inchangés aux autres serveurs.\n- Flux vidéo : échecs journalisés (code, durée, plage), délai maximal de 30 s pour la réponse du serveur distant, coupure franche si la connexion tombe en route.\n- Sécurité : une requête de flux passée par un reverse proxy local n'est plus prise pour un appel interne.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/AL1X0/mergerfin/releases/download/plugin-v0.1.20/mergerfin_0.1.20.0.zip",
+        "checksum": "b8a5a0c38cd1b64d323ceed466e5d079",
+        "timestamp": "2026-12-22T10:25:59Z"
+      },
+      {
         "version": "0.1.19.0",
         "changelog": "MergerFin now has its own entry (with icon) in the dashboard menu and a plugin image; the source server is shown on every app: link button next to IMDb/TMDB on web-based apps, first line of the synopsis on native apps (Swiftfin, Streamyfin, Fladder, Android TV, Infuse, Kodi...), applied on the fly without changing metadata; default label is now 'Source : ' and old 'Source: ' tags are cleaned up automatically.",
         "targetAbi": "12.4.0.0",
