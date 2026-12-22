@@ -58,6 +58,12 @@ public class WatchStateSyncService : IHostedService, IDisposable
         public DateTime LastActivityUtc { get; set; }
 
         public DateTime LastProgressSentUtc { get; set; }
+
+        /// <summary>Keeps start, progress and stop of one playback in order on the remote side.</summary>
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+
+        /// <summary>Set once stopped: a progress still in flight must not re-open the remote session.</summary>
+        public bool Closed { get; set; }
     }
 
     public WatchStateSyncService(
@@ -159,6 +165,18 @@ public class WatchStateSyncService : IHostedService, IDisposable
 
         var sessionKey = e.Session.Id;
         var now = DateTime.UtcNow;
+        _activeSessions.TryGetValue(sessionKey, out var previous);
+
+        // Some clients report "start" again for the playback already running (e.g. after a track change):
+        // that is a progress, not a second playback.
+        if (previous != null &&
+            string.Equals(previous.Source.SourceId, activeSource.SourceId, StringComparison.OrdinalIgnoreCase) &&
+            (string.IsNullOrWhiteSpace(e.PlaySessionId) || string.Equals(previous.PlaySessionId, e.PlaySessionId, StringComparison.OrdinalIgnoreCase)))
+        {
+            OnPlaybackProgress(sender, e);
+            return;
+        }
+
         var active = new ActiveRemotePlayback
         {
             Server = srv,
@@ -178,32 +196,97 @@ public class WatchStateSyncService : IHostedService, IDisposable
             LastProgressSentUtc = now
         };
 
-        // If this local session was previously playing a different remote item, cleanly close the old one first.
-        if (_activeSessions.TryGetValue(sessionKey, out var previous) &&
-            !string.Equals(previous.PlaySessionId, active.PlaySessionId, StringComparison.OrdinalIgnoreCase))
-        {
-            _ = Task.Run(() => SendStoppedAsync(previous, previous.LastPositionTicks, false));
-        }
-
         _activeSessions[sessionKey] = active;
 
         _ = Task.Run(async () =>
         {
+            // Close what this session was playing before: both share the same remote session.
+            if (previous != null)
+            {
+                await SendStoppedAsync(previous, previous.LastPositionTicks, false).ConfigureAwait(false);
+            }
+
+            await ReportAsync(active, PeerPlaystate.Start, active.LastPositionTicks, active.LastPaused, important: true).ConfigureAwait(false);
+        });
+    }
+
+    /// <summary>
+    /// Reports one playback event to the server that owns the file: as its own matching user when that server
+    /// runs MergerFin 0.1.20+, otherwise through an API-key session (which Jellyfin leaves without a user).
+    /// </summary>
+    /// <returns>True when the event was handled under the remote user (its watch state is then already saved).</returns>
+    private async Task<bool> ReportAsync(ActiveRemotePlayback active, string evt, long positionTicks, bool isPaused, bool important)
+    {
+        await active.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (active.Closed)
+            {
+                return true;
+            }
+
+            active.Closed = evt == PeerPlaystate.Stopped;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var remoteUserId = string.IsNullOrWhiteSpace(active.LocalUsername)
+                ? null
+                : await _client.ResolveRemoteUserIdByUsernameAsync(active.Server, active.LocalUsername, cts.Token).ConfigureAwait(false);
+
+            if (Guid.TryParse(remoteUserId, out var userId) && Guid.TryParse(active.Source.RemoteItemId, out var itemId))
+            {
+                var handled = await _client.SendPeerPlaystateAsync(
+                    active.Server,
+                    new PeerPlaystate
+                    {
+                        Event = evt,
+                        UserId = userId,
+                        ItemId = itemId,
+                        MediaSourceId = active.Source.RemoteMediaSourceId,
+                        PlaySessionId = active.PlaySessionId,
+                        PositionTicks = positionTicks,
+                        IsPaused = isPaused,
+                        Client = active.Identity.ClientName,
+                        DeviceName = active.Identity.DeviceName,
+                        DeviceId = UpstreamClient.BuildDeviceId(active.LocalUsername, active.Identity.DeviceId)
+                    },
+                    cts.Token).ConfigureAwait(false);
+                if (handled)
+                {
+                    return true;
+                }
+            }
+
+            var path = evt switch
+            {
+                PeerPlaystate.Start => "/Sessions/Playing",
+                PeerPlaystate.Stopped => "/Sessions/Playing/Stopped",
+                _ => "/Sessions/Playing/Progress"
+            };
             await _client.ReportPlaystateAsync(
                 active.Server,
-                "/Sessions/Playing",
+                path,
                 new
                 {
                     ItemId = active.Source.RemoteItemId,
                     MediaSourceId = active.Source.RemoteMediaSourceId,
                     PlaySessionId = active.PlaySessionId,
-                    PositionTicks = active.LastPositionTicks,
-                    IsPaused = active.LastPaused
+                    PositionTicks = positionTicks,
+                    IsPaused = isPaused,
+                    CanSeek = true
                 },
                 active.Identity,
+                important,
                 cts.Token).ConfigureAwait(false);
-        });
+            return false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "MergerFin playback event '{Event}' failed for server {Server}", evt, active.Server.Name);
+            return false;
+        }
+        finally
+        {
+            active.Gate.Release();
+        }
     }
 
     private void OnPlaybackProgress(object? sender, PlaybackProgressEventArgs e)
@@ -236,25 +319,7 @@ public class WatchStateSyncService : IHostedService, IDisposable
         }
 
         active.LastProgressSentUtc = now;
-
-        _ = Task.Run(async () =>
-        {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await _client.ReportPlaystateAsync(
-                active.Server,
-                "/Sessions/Playing/Progress",
-                new
-                {
-                    ItemId = active.Source.RemoteItemId,
-                    MediaSourceId = active.Source.RemoteMediaSourceId,
-                    PlaySessionId = active.PlaySessionId,
-                    PositionTicks = posTicks,
-                    IsPaused = isPaused,
-                    CanSeek = true
-                },
-                active.Identity,
-                cts.Token).ConfigureAwait(false);
-        });
+        _ = Task.Run(() => ReportAsync(active, PeerPlaystate.Progress, posTicks, isPaused, important: pauseChanged || seeked));
     }
 
     private void OnPlaybackStopped(object? sender, PlaybackStopEventArgs e)
@@ -336,20 +401,13 @@ public class WatchStateSyncService : IHostedService, IDisposable
     {
         try
         {
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            await _client.ReportPlaystateAsync(
-                active.Server,
-                "/Sessions/Playing/Stopped",
-                new
-                {
-                    ItemId = active.Source.RemoteItemId,
-                    MediaSourceId = active.Source.RemoteMediaSourceId,
-                    PlaySessionId = active.PlaySessionId,
-                    PositionTicks = positionTicks
-                },
-                active.Identity,
-                cts.Token).ConfigureAwait(false);
+            if (await ReportAsync(active, PeerPlaystate.Stopped, positionTicks, active.LastPaused, important: true).ConfigureAwait(false))
+            {
+                // The remote server saved position / played state itself, for the right user.
+                return;
+            }
 
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             if (!string.IsNullOrWhiteSpace(active.LocalUsername))
             {
                 var remoteUserId = await _client.ResolveRemoteUserIdByUsernameAsync(active.Server, active.LocalUsername, cts.Token).ConfigureAwait(false);

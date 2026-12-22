@@ -108,6 +108,18 @@ public class PluginConfiguration : BasePluginConfiguration
     public bool UseRemotePosterFallback { get; set; } = true;
 
     /// <summary>
+    /// Episodes for which Jellyfin found no image: reuse the remote server's (thumb.jpg next to the .strm).
+    /// </summary>
+    public bool UseRemoteEpisodeImages { get; set; } = true;
+
+    /// <summary>
+    /// Add <see cref="StrmOutputPath"/> to the Intro Skipper plugin's excluded paths, when it is installed:
+    /// it cannot analyse .strm files and retries them on every run. Remote titles get their segments from the
+    /// remote server instead (MergerFin media segment provider).
+    /// </summary>
+    public bool ExcludeFromIntroSkipper { get; set; } = true;
+
+    /// <summary>
     /// Manual identifications for remote movies the automatic search gets wrong or cannot find.
     /// </summary>
     public List<TitleOverrideConfig> TitleOverrides { get; set; } = [];

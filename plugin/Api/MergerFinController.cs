@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -9,8 +10,11 @@ using Jellyfin.Plugin.MergerFin.Models;
 using ConfigurationServer = Jellyfin.Plugin.MergerFin.Configuration.RemoteServerConfig;
 using Jellyfin.Plugin.MergerFin.Services;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Session;
+using MediaBrowser.Model.Session;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 
@@ -30,6 +34,8 @@ public class MergerFinController : ControllerBase
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly MovieIdentifier _identifier;
     private readonly UpdateService _updates;
+    private readonly ISessionManager _sessionManager;
+    private readonly ILibraryManager _libraryManager;
     private readonly ILogger<MergerFinController> _logger;
 
     public MergerFinController(
@@ -40,6 +46,8 @@ public class MergerFinController : ControllerBase
         IHttpClientFactory httpClientFactory,
         MovieIdentifier identifier,
         UpdateService updates,
+        ISessionManager sessionManager,
+        ILibraryManager libraryManager,
         ILogger<MergerFinController> logger)
     {
         _client = client;
@@ -49,6 +57,8 @@ public class MergerFinController : ControllerBase
         _httpClientFactory = httpClientFactory;
         _identifier = identifier;
         _updates = updates;
+        _sessionManager = sessionManager;
+        _libraryManager = libraryManager;
         _logger = logger;
     }
 
@@ -217,6 +227,76 @@ public class MergerFinController : ControllerBase
         return Accepted(new { accepted = true, server = srv.Name });
     }
 
+    /// <summary>
+    /// Called by a peer MergerFin server while one of its viewers plays a file of this server. The playback is
+    /// recorded here under the matching local user: one session, opened once, then progress, then stop.
+    /// (Jellyfin ignores any user id on API-key sessions, hence this endpoint instead of /Sessions/Playing.)
+    /// </summary>
+    [HttpPost("Peer/Playstate")]
+    [Authorize(Policy = "RequiresElevation")]
+    public async Task<ActionResult> PeerPlaystateReport([FromBody] PeerPlaystate state)
+    {
+        var user = state.UserId == Guid.Empty ? null : _userManager.GetUserById(state.UserId);
+        if (user == null || state.ItemId == Guid.Empty || _libraryManager.GetItemById(state.ItemId) == null)
+        {
+            return UnprocessableEntity(new { error = "Unknown user or item." });
+        }
+
+        var client = string.IsNullOrWhiteSpace(state.Client) ? "Jellyfin" : state.Client.Trim();
+        var session = await _sessionManager.LogSessionActivity(
+            client + " (MergerFin)",
+            UpdateService.CurrentVersion.ToString(),
+            string.IsNullOrWhiteSpace(state.DeviceId) ? "mf-" + user.Id.ToString("N") : state.DeviceId,
+            string.IsNullOrWhiteSpace(state.DeviceName) ? "MergerFin" : state.DeviceName,
+            HttpContext.Connection.RemoteIpAddress?.ToString() ?? string.Empty,
+            user).ConfigureAwait(false);
+
+        var alreadyPlaying = session.NowPlayingItem?.Id == state.ItemId;
+        switch (state.Event)
+        {
+            case PeerPlaystate.Stopped:
+                await _sessionManager.OnPlaybackStopped(new PlaybackStopInfo
+                {
+                    SessionId = session.Id,
+                    ItemId = state.ItemId,
+                    MediaSourceId = state.MediaSourceId,
+                    PlaySessionId = state.PlaySessionId,
+                    PositionTicks = state.PositionTicks
+                }).ConfigureAwait(false);
+                await _sessionManager.ReportSessionEnded(session.Id).ConfigureAwait(false);
+                break;
+
+            // A progress without its start (this server restarted meanwhile) opens the playback;
+            // a start for what is already playing only moves it forward.
+            case PeerPlaystate.Start or PeerPlaystate.Progress when !alreadyPlaying:
+                await _sessionManager.OnPlaybackStart(FillPlayback(new PlaybackStartInfo(), session.Id, state)).ConfigureAwait(false);
+                break;
+
+            case PeerPlaystate.Start or PeerPlaystate.Progress:
+                await _sessionManager.OnPlaybackProgress(FillPlayback(new PlaybackProgressInfo(), session.Id, state)).ConfigureAwait(false);
+                break;
+
+            default:
+                return BadRequest(new { error = "Unknown event." });
+        }
+
+        return NoContent();
+    }
+
+    private static T FillPlayback<T>(T info, string sessionId, PeerPlaystate state)
+        where T : PlaybackProgressInfo
+    {
+        info.SessionId = sessionId;
+        info.ItemId = state.ItemId;
+        info.MediaSourceId = state.MediaSourceId;
+        info.PlaySessionId = state.PlaySessionId;
+        info.PositionTicks = state.PositionTicks;
+        info.IsPaused = state.IsPaused;
+        info.CanSeek = true;
+        info.PlayMethod = PlayMethod.DirectPlay;
+        return info;
+    }
+
     private ConfigurationServer? FindServerBySystemId(Configuration.PluginConfiguration cfg, string systemId)
     {
         return cfg.Servers.FirstOrDefault(s =>
@@ -332,39 +412,107 @@ public class MergerFinController : ControllerBase
         var httpClient = _httpClientFactory.CreateClient("MergerFinStream");
         httpClient.Timeout = Timeout.InfiniteTimeSpan;
 
-        using var upResp = await httpClient.SendAsync(upReq, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        var range = rangeVal.ToString();
+        var clock = Stopwatch.StartNew();
+        HttpResponseMessage upResp;
 
-        Response.StatusCode = (int)upResp.StatusCode;
-        CopyHeader(upResp, "Content-Type");
-        CopyHeader(upResp, "Content-Length");
-        CopyHeader(upResp, "Content-Range");
-        CopyHeader(upResp, "Accept-Ranges");
-        CopyHeader(upResp, "ETag");
-        CopyHeader(upResp, "Last-Modified");
-
-        if ((Response.StatusCode == 200 || Response.StatusCode == 206) && !Response.Headers.ContainsKey("Accept-Ranges"))
+        // Only the wait for the response headers is bounded; the body can then last as long as the movie.
+        using (var headersCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            Response.Headers["Accept-Ranges"] = "bytes";
+            headersCts.CancelAfter(StreamHeadersTimeout);
+            try
+            {
+                upResp = await httpClient.SendAsync(upReq, HttpCompletionOption.ResponseHeadersRead, headersCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // The player gave up (seek, stop) before the remote server answered.
+                return;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+            {
+                LogStreamFailure(src, srv, range, ex is OperationCanceledException ? "no answer" : ex.Message, clock);
+                Response.StatusCode = StatusCodes.Status502BadGateway;
+                return;
+            }
         }
 
-        if (HttpMethods.IsHead(Request.Method))
+        using (upResp)
         {
-            return;
-        }
+            if (!upResp.IsSuccessStatusCode && upResp.StatusCode != System.Net.HttpStatusCode.NotModified)
+            {
+                LogStreamFailure(src, srv, range, $"HTTP {(int)upResp.StatusCode}", clock);
+            }
 
-        try
-        {
-            await using var bodyStream = await upResp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            await bodyStream.CopyToAsync(Response.Body, 65536, ct).ConfigureAwait(false);
+            Response.StatusCode = (int)upResp.StatusCode;
+            CopyHeader(upResp, "Content-Type");
+            CopyHeader(upResp, "Content-Length");
+            CopyHeader(upResp, "Content-Range");
+            CopyHeader(upResp, "Accept-Ranges");
+            CopyHeader(upResp, "ETag");
+            CopyHeader(upResp, "Last-Modified");
+
+            if (!Response.Headers.ContainsKey("Accept-Ranges"))
+            {
+                // Never promise ranges the remote just ignored: a player that seeks would get the start of the
+                // file again and restart in a loop.
+                var advertised = AcceptRangesFor(Response.StatusCode, range);
+                if (advertised != null)
+                {
+                    Response.Headers["Accept-Ranges"] = advertised;
+                }
+            }
+
+            if (HttpMethods.IsHead(Request.Method))
+            {
+                return;
+            }
+
+            // Straight through: no server-side buffering between the remote server and the player.
+            HttpContext.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+            try
+            {
+                await using var bodyStream = await upResp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                await bodyStream.CopyToAsync(Response.Body, 65536, ct).ConfigureAwait(false);
+            }
+            catch (Exception) when (ct.IsCancellationRequested)
+            {
+                // Normal: the player closes an open Range stream when it seeks or stops.
+            }
+            catch (Exception ex) when (ex is IOException or HttpRequestException)
+            {
+                LogStreamFailure(src, srv, range, "connection lost while streaming: " + ex.Message, clock);
+
+                // The announced length was not delivered: cut the connection so the player resumes from there
+                // instead of taking a truncated answer for the whole range.
+                HttpContext.Abort();
+            }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    }
+
+    /// <summary>How long the remote server may take to start answering a stream request.</summary>
+    private static readonly TimeSpan StreamHeadersTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>Accept-Ranges to announce when the remote server sent none (null = say nothing).</summary>
+    internal static string? AcceptRangesFor(int statusCode, string? requestedRange)
+    {
+        return statusCode switch
         {
-            // Normal when client aborts an open Range stream during a timeline seek.
-        }
-        catch (IOException) when (ct.IsCancellationRequested)
-        {
-            // Normal client disconnect during seek.
-        }
+            206 => "bytes",
+            200 => string.IsNullOrWhiteSpace(requestedRange) ? "bytes" : "none",
+            _ => null
+        };
+    }
+
+    private void LogStreamFailure(IndexedRemoteSource src, ConfigurationServer srv, string range, string reason, Stopwatch clock)
+    {
+        _logger.LogInformation(
+            "MergerFin stream failed: {Title} from {Server}, range {Range}: {Reason} after {Elapsed} ms",
+            string.IsNullOrEmpty(src.SeriesName) ? src.Title : $"{src.SeriesName} S{src.SeasonNumber:00}E{src.EpisodeNumber:00}",
+            srv.Name,
+            string.IsNullOrWhiteSpace(range) ? "none" : range,
+            reason,
+            clock.ElapsedMilliseconds);
     }
 
     private static bool IsLocalCaller(HttpContext ctx)
@@ -374,6 +522,15 @@ public class MergerFinController : ControllerBase
         {
             // In-process calls (e.g. TestServer) have no remote endpoint.
             return true;
+        }
+
+        // A reverse proxy on this very machine also connects from loopback, for people outside. Jellyfin's own
+        // calls never carry these headers, so they mark an outside caller (who must then be authenticated).
+        if (ctx.Request.Headers.ContainsKey("X-Forwarded-For") ||
+            ctx.Request.Headers.ContainsKey("X-Real-IP") ||
+            ctx.Request.Headers.ContainsKey("Forwarded"))
+        {
+            return false;
         }
 
         if (remote.IsIPv4MappedToIPv6)

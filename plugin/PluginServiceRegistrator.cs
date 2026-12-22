@@ -3,6 +3,7 @@ using Jellyfin.Plugin.MergerFin.Providers;
 using Jellyfin.Plugin.MergerFin.Services;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.MediaSegments;
 using MediaBrowser.Controller.Plugins;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +17,16 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
+        serviceCollection.AddHttpClient("MergerFinStream").ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            // Bytes go through untouched (a decompressed body would not match Content-Length / Content-Range).
+            AutomaticDecompression = System.Net.DecompressionMethods.None,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2)
+        });
         serviceCollection.AddSingleton<UpstreamClient>();
+        serviceCollection.AddSingleton<IntroSkipperBridge>();
+        serviceCollection.AddSingleton<IMediaSegmentProvider, MergerFinSegmentProvider>();
         serviceCollection.AddSingleton<RemoteCatalogStore>();
         serviceCollection.AddSingleton<MovieIdentifier>();
         serviceCollection.AddSingleton<CatalogSyncService>();

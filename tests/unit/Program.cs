@@ -144,6 +144,48 @@ Check(Ov("Swiftfin iOS") && Ov("Swiftfin iPadOS") && Ov("Streamyfin") && Ov("Fla
 Check(!Ov("Jellyfin Web") && !Ov("Jellyfin iOS") && !Ov("Jellyfin for WebOS") && !Ov("Jellyfin Android") && !Ov("Jellyfin Media Player"), "clients : apps à interface web -> pastille");
 Check(!Ov("Beflix") && !Ov("MergerFin Plugin") && !Ov("Jellyseerr") && !Ov(""), "clients : outils et inconnus -> résumé intact");
 
+// 13. stream proxy: only promise ranges that work
+var ctrl = typeof(Jellyfin.Plugin.MergerFin.Api.MergerFinController);
+string? Ar(int code, string? range) => (string?)ctrl.GetMethod("AcceptRangesFor", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [code, range]);
+Check(Ar(206, "bytes=5-") == "bytes" && Ar(200, null) == "bytes" && Ar(200, "bytes=5-") == "none" && Ar(416, "bytes=5-") == null, "flux : Accept-Ranges ne ment pas");
+
+// 14. segments copied from the remote server
+var conv = (List<MediaBrowser.Model.MediaSegments.MediaSegmentDto>)typeof(MergerFinSegmentProvider).GetMethod("Convert", BindingFlags.NonPublic | BindingFlags.Static)!
+    .Invoke(null, [new[] { new RemoteMediaSegment { Type = "Intro", StartTicks = 10, EndTicks = 20 }, new RemoteMediaSegment { Type = "Outro", StartTicks = 30, EndTicks = 30 }, new RemoteMediaSegment { Type = "Nouveau", StartTicks = 1, EndTicks = 2 } }, Guid.NewGuid()])!;
+Check(conv.Count == 1 && conv[0].StartTicks == 10 && conv[0].EndTicks == 20, "segments : intro reprise, vide et type inconnu écartés");
+
+// 15. Intro Skipper exclusion
+var add = typeof(IntroSkipperBridge).GetMethod("AddExclusion", BindingFlags.NonPublic | BindingFlags.Static)!;
+var excl = new System.Collections.ObjectModel.Collection<string> { "/media/autre" };
+Check((bool)add.Invoke(null, [excl, "/config/mergerfin-strm/"])! && !(bool)add.Invoke(null, [excl, "/config/mergerfin-strm"])! && excl.Count == 2, "Intro Skipper : dossier ajouté une seule fois");
+Check(!(bool)add.Invoke(null, [excl, "  "])! && excl.Count == 2, "Intro Skipper : rien sans dossier .strm");
+
+// 16. announcements: a re-save without change is not a change
+var fp = typeof(PeerAnnounceService).GetMethod("Fingerprint", BindingFlags.NonPublic | BindingFlags.Static)!;
+var film = new MediaBrowser.Controller.Entities.Movies.Movie { Path = "/m/a.mkv", Name = "A" };
+film.ProviderIds["Tmdb"] = "1";
+var f1 = (int)fp.Invoke(null, [film])!; film.Overview = "nouveau résumé"; film.DateLastSaved = DateTime.UtcNow;
+var f2 = (int)fp.Invoke(null, [film])!; film.ProviderIds["Tmdb"] = "2";
+Check(f1 == f2 && (int)fp.Invoke(null, [film])! != f2, "annonces : seul un vrai changement compte");
+
+// 17. playback events: peer endpoint, then legacy fallback without a flood
+var ph = new PlayHandler();
+var pc = new UpstreamClient(new Factory(ph), NullLogger<UpstreamClient>.Instance);
+ph.Status = HttpStatusCode.NoContent;
+Check(await pc.SendPeerPlaystateAsync(srv, new PeerPlaystate { Event = "start" }, default), "lecture : acceptée par un serveur 0.1.20");
+ph.Status = HttpStatusCode.UnprocessableEntity;
+Check(!await pc.SendPeerPlaystateAsync(srv, new PeerPlaystate { Event = "start" }, default), "lecture : utilisateur inconnu -> repli");
+ph.Status = HttpStatusCode.NotFound;
+var r404 = await pc.SendPeerPlaystateAsync(srv, new PeerPlaystate(), default); var n404 = ph.Paths.Count;
+Check(!r404 && !await pc.SendPeerPlaystateAsync(srv, new PeerPlaystate(), default) && ph.Paths.Count == n404, "lecture : ancien serveur -> repli, sans redemander à chaque fois");
+ph.Status = HttpStatusCode.BadRequest; ph.Paths.Clear();
+var who = new UpstreamSessionIdentity { LocalUsername = "thomas", DeviceId = "tv" };
+for (var i = 0; i < 20; i++) await pc.ReportPlaystateAsync(srv, "/Sessions/Playing/Progress", new { }, who, false, default);
+Check(ph.Paths.Count(p => p == "/Sessions/Playing") <= 2, $"repli : 20 progressions = {ph.Paths.Count(p => p == "/Sessions/Playing")} relance(s) au lieu de 20");
+ph.Paths.Clear();
+await pc.ReportPlaystateAsync(srv, "/Sessions/Playing/Progress", new { }, who, true, default);
+Check(ph.Paths.Count == 1, "repli : pause et saut envoyés tout de suite");
+
 Console.WriteLine(fails == 0 ? "\nTOUT EST BON" : $"\n{fails} ÉCHEC(S)");
 return fails;
 
@@ -151,6 +193,16 @@ public class PathsProxy : System.Reflection.DispatchProxy
 {
     public string Data = "";
     protected override object? Invoke(System.Reflection.MethodInfo? m, object?[]? a) => m!.Name == "get_DataPath" ? Data : (m.ReturnType == typeof(string) ? Data : null);
+}
+
+class PlayHandler : HttpMessageHandler
+{
+    public HttpStatusCode Status; public List<string> Paths = [];
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+    {
+        Paths.Add(req.RequestUri!.AbsolutePath);
+        return Task.FromResult(new HttpResponseMessage(Status));
+    }
 }
 
 class Factory(HttpMessageHandler h) : IHttpClientFactory { public HttpClient CreateClient(string name) => new(h, false); }

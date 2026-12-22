@@ -16,6 +16,9 @@ using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.Entities;
+using MediaBrowser.Model.IO;
 using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.MergerFin.Services;
@@ -43,6 +46,12 @@ public class CatalogSyncService
     private readonly ILibraryManager _libraryManager;
     private readonly ILibraryMonitor _libraryMonitor;
     private readonly MovieIdentifier _identifier;
+    private readonly IntroSkipperBridge _introSkipper;
+    private readonly IProviderManager _providerManager;
+    private readonly IFileSystem _fileSystem;
+
+    /// <summary>Episodes whose remote image could not be used, and when to try again.</summary>
+    private readonly Dictionary<Guid, DateTime> _episodeImageRetry = new();
     private readonly ILogger<CatalogSyncService> _logger;
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private readonly ConcurrentDictionary<string, int> _massRemovalStreak = new(StringComparer.OrdinalIgnoreCase);
@@ -58,8 +67,14 @@ public class CatalogSyncService
         ILibraryManager libraryManager,
         ILibraryMonitor libraryMonitor,
         MovieIdentifier identifier,
+        IntroSkipperBridge introSkipper,
+        IProviderManager providerManager,
+        IFileSystem fileSystem,
         ILogger<CatalogSyncService> logger)
     {
+        _introSkipper = introSkipper;
+        _providerManager = providerManager;
+        _fileSystem = fileSystem;
         _client = client;
         _store = store;
         _libraryManager = libraryManager;
@@ -167,6 +182,7 @@ public class CatalogSyncService
         }
 
         _isRunning = true;
+        _introSkipper.Apply(cfg);
         var runStart = DateTime.UtcNow;
         try
         {
@@ -298,7 +314,12 @@ public class CatalogSyncService
                     await WriteRemotePostersAsync(cfg, unidentified, ct).ConfigureAwait(false);
                 }
 
-                await BackfillStrmRuntimesAsync(cfg.StrmOutputPath, ct).ConfigureAwait(false);
+                var withoutImage = await BackfillStrmRuntimesAsync(cfg.StrmOutputPath, ct).ConfigureAwait(false);
+                if (cfg.UseRemoteEpisodeImages)
+                {
+                    await WriteRemoteEpisodeImagesAsync(cfg, withoutImage, ct).ConfigureAwait(false);
+                }
+
             }
 
             progress?.Report(85.0);
@@ -657,6 +678,7 @@ public class CatalogSyncService
                     TargetFolder = resolvedTargetFolder,
                     RemoteLibraryName = remoteLibraryName,
                     RemoteSeriesId = item.SeriesId ?? string.Empty,
+                    RemoteSeasonId = item.SeasonId ?? string.Empty,
                     HasRemotePoster = item.ImageTags != null && item.ImageTags.ContainsKey("Primary"),
                     Streams = streams
                 });
@@ -954,6 +976,7 @@ public class CatalogSyncService
                 if (!writtenFiles.Contains(Path.GetFullPath(existing)))
                 {
                     File.Delete(existing);
+                    File.Delete(EpisodeImagePath(existing));
                     changedPaths.Add(existing);
                 }
             }
@@ -1147,8 +1170,12 @@ public class CatalogSyncService
         return keys;
     }
 
-    private async Task BackfillStrmRuntimesAsync(string strmRoot, CancellationToken ct)
+    /// <summary>
+    /// Fills in missing runtimes; returns the .strm episodes Jellyfin has no image for (same library pass).
+    /// </summary>
+    private async Task<List<Episode>> BackfillStrmRuntimesAsync(string strmRoot, CancellationToken ct)
     {
+        var withoutImage = new List<Episode>();
         var fullStrmRoot = Path.GetFullPath(strmRoot).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var items = _libraryManager.GetItemList(new InternalItemsQuery
         {
@@ -1160,12 +1187,18 @@ public class CatalogSyncService
         foreach (var item in items)
         {
             ct.ThrowIfCancellationRequested();
-            if (item.RunTimeTicks is > 0 || string.IsNullOrWhiteSpace(item.Path))
+            if (string.IsNullOrWhiteSpace(item.Path) ||
+                !Path.GetFullPath(item.Path).StartsWith(fullStrmRoot, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            if (!Path.GetFullPath(item.Path).StartsWith(fullStrmRoot, StringComparison.OrdinalIgnoreCase))
+            if (item is Episode episode && !item.HasImage(ImageType.Primary, 0))
+            {
+                withoutImage.Add(episode);
+            }
+
+            if (item.RunTimeTicks is > 0)
             {
                 continue;
             }
@@ -1206,7 +1239,84 @@ public class CatalogSyncService
         {
             _logger.LogInformation("MergerFin backfilled RunTimeTicks on {Count} remote .strm items", updated);
         }
+
+        return withoutImage;
     }
+
+    /// <summary>
+    /// Episodes the online providers have no still for: put the remote server's image next to the .strm
+    /// ("name-thumb.jpg", read by Jellyfin as the episode image): its Primary, else Thumb, else the season poster.
+    /// </summary>
+    private async Task WriteRemoteEpisodeImagesAsync(PluginConfiguration cfg, List<Episode> episodes, CancellationToken ct)
+    {
+        const int maxPerRun = 100;
+        var now = DateTime.UtcNow;
+        var written = 0;
+        foreach (var ep in episodes)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (written >= maxPerRun)
+            {
+                break;
+            }
+
+            if ((_episodeImageRetry.TryGetValue(ep.Id, out var retry) && now < retry) || !File.Exists(ep.Path))
+            {
+                continue;
+            }
+
+            var sourceId = StrmSourceResolver.TryGetSourceId(ep.Path);
+            var src = sourceId == null ? null : _store.GetBySourceId(sourceId);
+            var srv = src == null
+                ? null
+                : cfg.Servers.FirstOrDefault(s => s.Enabled && string.Equals(s.Id, src.ServerId, StringComparison.OrdinalIgnoreCase));
+            if (src == null || srv == null)
+            {
+                continue;
+            }
+
+            _episodeImageRetry[ep.Id] = now + TimeSpan.FromHours(24);
+            var dest = EpisodeImagePath(ep.Path);
+            try
+            {
+                var ok = File.Exists(dest);
+                foreach (var (id, type) in new[] { (src.RemoteItemId, "Primary"), (src.RemoteItemId, "Thumb"), (src.RemoteSeasonId, "Primary") })
+                {
+                    ok = ok || (!string.IsNullOrEmpty(id) && await _client.DownloadImageAsync(srv, id, type, dest, ct).ConfigureAwait(false));
+                }
+
+                if (!ok)
+                {
+                    continue;
+                }
+
+                written++;
+
+                // This episode only, local files only: no online metadata refresh.
+                _providerManager.QueueRefresh(
+                    ep.Id,
+                    new MetadataRefreshOptions(new DirectoryService(_fileSystem))
+                    {
+                        MetadataRefreshMode = MetadataRefreshMode.ValidationOnly,
+                        ImageRefreshMode = MetadataRefreshMode.ValidationOnly
+                    },
+                    RefreshPriority.Low);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogDebug(ex, "MergerFin could not fetch the remote image of {Path}", ep.Path);
+            }
+        }
+
+        if (written > 0)
+        {
+            _logger.LogInformation("MergerFin reused {Count} remote episode image(s)", written);
+        }
+    }
+
+    /// <summary>"…/Show S01E02.strm" -> "…/Show S01E02-thumb.jpg".</summary>
+    internal static string EpisodeImagePath(string strmPath)
+        => Path.Combine(Path.GetDirectoryName(strmPath) ?? string.Empty, Path.GetFileNameWithoutExtension(strmPath) + "-thumb.jpg");
 
     private async Task SyncServerOriginTagsAsync(PluginConfiguration cfg, CancellationToken ct)
     {

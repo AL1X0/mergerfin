@@ -31,6 +31,18 @@ public class UpstreamClient
     private readonly ConcurrentDictionary<string, (DateTime FetchedAtUtc, Dictionary<string, string> UsersByName)> _remoteUsersCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, bool> _usePlayingFallbackForProgress = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Last time the legacy "/Sessions/Playing as progress" fallback was sent, per server + device.</summary>
+    private readonly ConcurrentDictionary<string, DateTime> _lastFallbackProgress = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Servers without /MergerFin/Peer/Playstate (MergerFin before 0.1.20), and when to ask again.</summary>
+    private readonly ConcurrentDictionary<string, DateTime> _noPeerPlaystateUntil = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The legacy fallback re-opens the playback. Jellyfin moves the position forward by itself in between and
+    /// closes sessions silent for 5 minutes, so apart from pauses and seeks a reminder now and then is enough.
+    /// </summary>
+    private static readonly TimeSpan FallbackProgressInterval = TimeSpan.FromMinutes(2);
+
     public UpstreamClient(IHttpClientFactory httpClientFactory, ILogger<UpstreamClient> logger)
     {
         _httpClientFactory = httpClientFactory;
@@ -63,7 +75,7 @@ public class UpstreamClient
         return header;
     }
 
-    private static string BuildDeviceId(string user, string rawDeviceId)
+    internal static string BuildDeviceId(string user, string rawDeviceId)
     {
         var u = SanitizeToken(user, 24);
         var d = SanitizeToken(rawDeviceId, 32);
@@ -399,15 +411,85 @@ public class UpstreamClient
     }
 
     /// <summary>
+    /// Relays a playback event to the peer that owns the file, which plays it back as its own user.
+    /// Returns false when the peer cannot take it (MergerFin before 0.1.20, unknown user or item): use
+    /// <see cref="ReportPlaystateAsync"/> then. A network error returns true: nothing better to try.
+    /// </summary>
+    public async Task<bool> SendPeerPlaystateAsync(RemoteServerConfig srv, PeerPlaystate state, CancellationToken ct)
+    {
+        if (_noPeerPlaystateUntil.TryGetValue(srv.Id, out var until) && DateTime.UtcNow < until)
+        {
+            return false;
+        }
+
+        try
+        {
+            var client = _httpClientFactory.CreateClient("MergerFin");
+            client.Timeout = TimeSpan.FromSeconds(10);
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{srv.BaseUrl.Trim().TrimEnd('/')}/MergerFin/Peer/Playstate")
+            {
+                Content = new StringContent(JsonSerializer.Serialize(state), Encoding.UTF8, "application/json")
+            };
+            req.Headers.TryAddWithoutValidation("Authorization", BuildMediaBrowserHeader(srv.GetEffectiveApiKey()));
+            using var resp = await client.SendAsync(req, ct).ConfigureAwait(false);
+            if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed)
+            {
+                _noPeerPlaystateUntil[srv.Id] = DateTime.UtcNow.AddHours(1);
+                return false;
+            }
+
+            _noPeerPlaystateUntil.TryRemove(srv.Id, out _);
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogInformation("MergerFin: {Server} refused playback event '{Event}' (HTTP {Status})", srv.Name, state.Event, (int)resp.StatusCode);
+            }
+
+            return resp.StatusCode != System.Net.HttpStatusCode.UnprocessableEntity;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "MergerFin could not relay playback event '{Event}' to {Server}", state.Event, srv.Name);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Intro/credits segments the remote server already computed for one of its items
+    /// (empty = analysed, none found, or unknown item). Throws when the server cannot answer.
+    /// </summary>
+    public async Task<List<RemoteMediaSegment>> FetchMediaSegmentsAsync(RemoteServerConfig srv, string remoteItemId, CancellationToken ct)
+    {
+        var client = _httpClientFactory.CreateClient("MergerFin");
+        client.Timeout = TimeSpan.FromSeconds(10);
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{srv.BaseUrl.Trim().TrimEnd('/')}/MediaSegments/{Uri.EscapeDataString(remoteItemId)}");
+        req.Headers.TryAddWithoutValidation("Authorization", BuildMediaBrowserHeader(srv.GetEffectiveApiKey()));
+        using var resp = await client.SendAsync(req, ct).ConfigureAwait(false);
+        if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return [];
+        }
+
+        resp.EnsureSuccessStatusCode();
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        return JsonSerializer.Deserialize<RemoteMediaSegmentsResponse>(body, JsonOptions)?.Items ?? [];
+    }
+
+    /// <summary>
     /// Downloads the remote item's Primary image (poster) to <paramref name="destPath"/>. False when it has none.
     /// </summary>
-    public async Task<bool> DownloadPrimaryImageAsync(RemoteServerConfig srv, string remoteItemId, string destPath, CancellationToken ct)
+    public Task<bool> DownloadPrimaryImageAsync(RemoteServerConfig srv, string remoteItemId, string destPath, CancellationToken ct)
+        => DownloadImageAsync(srv, remoteItemId, "Primary", destPath, ct);
+
+    /// <summary>
+    /// Downloads one image of a remote item to <paramref name="destPath"/>. False when it has none of that type.
+    /// </summary>
+    public async Task<bool> DownloadImageAsync(RemoteServerConfig srv, string remoteItemId, string imageType, string destPath, CancellationToken ct)
     {
         var client = _httpClientFactory.CreateClient("MergerFin");
         client.Timeout = TimeSpan.FromSeconds(30);
         using var req = new HttpRequestMessage(
             HttpMethod.Get,
-            $"{srv.BaseUrl.Trim().TrimEnd('/')}/Items/{Uri.EscapeDataString(remoteItemId)}/Images/Primary?maxWidth=1000&quality=90&format=Jpg");
+            $"{srv.BaseUrl.Trim().TrimEnd('/')}/Items/{Uri.EscapeDataString(remoteItemId)}/Images/{imageType}?maxWidth=1000&quality=90&format=Jpg");
         req.Headers.TryAddWithoutValidation("Authorization", BuildMediaBrowserHeader(srv.GetEffectiveApiKey()));
         using var resp = await client.SendAsync(req, ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
@@ -593,6 +675,7 @@ public class UpstreamClient
         string endpointPath,
         object body,
         UpstreamSessionIdentity? identity,
+        bool important,
         CancellationToken ct)
     {
         var apiKey = srv.GetEffectiveApiKey();
@@ -604,6 +687,14 @@ public class UpstreamClient
         var isProgress = string.Equals(endpointPath, "/Sessions/Playing/Progress", StringComparison.OrdinalIgnoreCase);
         if (isProgress && _usePlayingFallbackForProgress.ContainsKey(srv.Id))
         {
+            var key = $"{srv.Id}|{identity?.LocalUsername}|{identity?.DeviceId}";
+            var now = DateTime.UtcNow;
+            if (!important && _lastFallbackProgress.TryGetValue(key, out var last) && now - last < FallbackProgressInterval)
+            {
+                return;
+            }
+
+            _lastFallbackProgress[key] = now;
             endpointPath = "/Sessions/Playing";
         }
 

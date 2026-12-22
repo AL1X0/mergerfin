@@ -38,6 +38,7 @@ public class PeerAnnounceService : IHostedService, IDisposable
     private readonly object _lock = new();
     private readonly HashSet<string> _changed = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _removed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _fingerprints = new(StringComparer.OrdinalIgnoreCase);
     private Timer? _timer;
     private DateTime _firstEventUtc;
 
@@ -91,11 +92,31 @@ public class PeerAnnounceService : IHostedService, IDisposable
         // MergerFin's own tag updates use it and must not echo back and forth between servers.
         if ((e.UpdateReason & (ItemUpdateType.MetadataDownload | ItemUpdateType.MetadataImport)) != 0)
         {
-            Track(e.Item, removed: false);
+            Track(e.Item, removed: false, onlyIfDifferent: true);
         }
     }
 
-    private void Track(BaseItem? item, bool removed)
+    /// <summary>What peers index about an item: its ids, its place in the series and its file.</summary>
+    internal static int Fingerprint(BaseItem item)
+    {
+        var hash = new HashCode();
+        hash.Add(item.Path, StringComparer.Ordinal);
+        hash.Add(item.DateModified);
+        hash.Add(item.Name, StringComparer.Ordinal);
+        hash.Add(item.ProductionYear);
+        hash.Add(item.IndexNumber);
+        hash.Add(item.ParentIndexNumber);
+        hash.Add(item.RunTimeTicks);
+        foreach (var id in item.ProviderIds.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            hash.Add(id.Key, StringComparer.OrdinalIgnoreCase);
+            hash.Add(id.Value, StringComparer.Ordinal);
+        }
+
+        return hash.ToHashCode();
+    }
+
+    private void Track(BaseItem? item, bool removed, bool onlyIfDifferent = false)
     {
         if (!IsRealLocalVideo(item))
         {
@@ -105,6 +126,24 @@ public class PeerAnnounceService : IHostedService, IDisposable
         var id = item!.Id.ToString("N");
         lock (_lock)
         {
+            if (removed)
+            {
+                _fingerprints.Remove(id);
+            }
+            else
+            {
+                // A library scan re-saves every item, changed or not: announcing them all made every peer (and
+                // this server) sync again for nothing. The first save seen after a restart only sets the
+                // reference; if it was a real change, peers get it with their next incremental sync.
+                var fingerprint = Fingerprint(item);
+                var known = _fingerprints.TryGetValue(id, out var before);
+                _fingerprints[id] = fingerprint;
+                if (onlyIfDifferent && (!known || before == fingerprint))
+                {
+                    return;
+                }
+            }
+
             if (removed)
             {
                 _changed.Remove(id);

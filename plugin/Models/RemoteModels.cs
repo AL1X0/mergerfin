@@ -53,6 +53,9 @@ public class IndexedRemoteSource
     /// </summary>
     public string RemoteSeriesId { get; set; } = string.Empty;
 
+    /// <summary>Remote season ItemId (episodes only), last-resort image for an episode without any.</summary>
+    public string RemoteSeasonId { get; set; } = string.Empty;
+
     /// <summary>
     /// True when <see cref="ProviderIds"/> were not provided by the remote server but guessed by MergerFin
     /// (title search or manual override) for a movie the remote server never identified.
@@ -330,6 +333,66 @@ public class PeerAnnouncement
     public List<string> Removed { get; set; } = [];
 }
 
+/// <summary>
+/// Playback event relayed to the MergerFin peer that owns the file, on behalf of its own user.
+/// Jellyfin never attaches a user to API-key sessions, so the peer opens the session itself.
+/// </summary>
+public class PeerPlaystate
+{
+    public const string Start = "start";
+    public const string Progress = "progress";
+    public const string Stopped = "stopped";
+
+    [JsonPropertyName("event")]
+    public string Event { get; set; } = string.Empty;
+
+    /// <summary>User id on the receiving server.</summary>
+    [JsonPropertyName("userId")]
+    public Guid UserId { get; set; }
+
+    [JsonPropertyName("itemId")]
+    public Guid ItemId { get; set; }
+
+    [JsonPropertyName("mediaSourceId")]
+    public string MediaSourceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("playSessionId")]
+    public string PlaySessionId { get; set; } = string.Empty;
+
+    [JsonPropertyName("positionTicks")]
+    public long PositionTicks { get; set; }
+
+    [JsonPropertyName("isPaused")]
+    public bool IsPaused { get; set; }
+
+    [JsonPropertyName("client")]
+    public string Client { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceName")]
+    public string DeviceName { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceId")]
+    public string DeviceId { get; set; } = string.Empty;
+}
+
+public class RemoteMediaSegment
+{
+    [JsonPropertyName("Type")]
+    public string Type { get; set; } = string.Empty;
+
+    [JsonPropertyName("StartTicks")]
+    public long StartTicks { get; set; }
+
+    [JsonPropertyName("EndTicks")]
+    public long EndTicks { get; set; }
+}
+
+public class RemoteMediaSegmentsResponse
+{
+    [JsonPropertyName("Items")]
+    public List<RemoteMediaSegment> Items { get; set; } = [];
+}
+
 public class UnidentifiedMovieInfo
 {
     [JsonPropertyName("key")]
@@ -442,6 +505,9 @@ public class RemoteItemDto
 
     [JsonPropertyName("SeriesId")]
     public string? SeriesId { get; set; }
+
+    [JsonPropertyName("SeasonId")]
+    public string? SeasonId { get; set; }
 
     [JsonPropertyName("SeriesName")]
     public string? SeriesName { get; set; }

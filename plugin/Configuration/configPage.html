@@ -161,6 +161,8 @@
           </div>
           <label class="emby-checkbox-label checkboxContainer"><input id="mfSkipLocalDuplicates" type="checkbox" is="emby-checkbox" /><span data-t="skipDup"></span></label>
           <label class="emby-checkbox-label checkboxContainer"><input id="mfEnableMultiVersion" type="checkbox" is="emby-checkbox" /><span data-t="multiVersion"></span></label>
+          <label class="emby-checkbox-label checkboxContainer"><input id="mfExcludeIntroSkipper" type="checkbox" is="emby-checkbox" /><span data-t="excludeIntroSkipper"></span></label>
+          <div class="fieldDescription" style="margin:-6px 0 12px;" data-t="excludeIntroSkipperHelp"></div>
         </div>
 
         <div class="mf-card">
@@ -226,6 +228,7 @@
           <h3 data-t="secUnidentified"></h3>
           <label class="emby-checkbox-label checkboxContainer"><input id="mfAutoIdentify" type="checkbox" is="emby-checkbox" /><span data-t="autoIdentify"></span></label>
           <label class="emby-checkbox-label checkboxContainer"><input id="mfPosterFallback" type="checkbox" is="emby-checkbox" /><span data-t="posterFallback"></span></label>
+          <label class="emby-checkbox-label checkboxContainer"><input id="mfEpisodeImages" type="checkbox" is="emby-checkbox" /><span data-t="episodeImages"></span></label>
         </div>
 
         <div class="mf-card">
@@ -318,6 +321,9 @@
         secUnidentified: ['Movies without identification', 'Films sans identification'],
         autoIdentify: ['Look unidentified movies up on TMDb automatically', 'Chercher automatiquement les films non identifiés sur TMDb'],
         posterFallback: ['Otherwise, reuse the friend’s poster', 'Sinon, reprendre l’affiche de l’ami'],
+        episodeImages: ['Reuse the friend\u2019s image for episodes without one', 'Reprendre l\u2019image de l\u2019ami pour les \u00e9pisodes qui n\u2019en ont pas'],
+        excludeIntroSkipper: ['Keep Intro Skipper away from the .strm folder', 'Emp\u00eacher Intro Skipper d\u2019analyser le dossier .strm'],
+        excludeIntroSkipperHelp: ['Adds this folder to Intro Skipper\u2019s excluded paths, if it is installed. Intros and credits of friends\u2019 titles come from their own server.', 'Ajoute ce dossier aux chemins exclus d\u2019Intro Skipper, s\u2019il est install\u00e9. Les intros et g\u00e9n\u00e9riques des titres des amis viennent de leur propre serveur.'],
         secUpdates: ['Updates', 'Mises à jour'],
         manifestUrl: ['Plugin manifest', 'Manifeste du greffon'],
         checkUpdate: ['Check now', 'Vérifier maintenant'],
@@ -633,6 +639,8 @@
           $('#mfGuardSyncs').value = cfg.MassRemovalConfirmSyncs != null ? cfg.MassRemovalConfirmSyncs : 3;
           $('#mfAutoIdentify').checked = cfg.AutoIdentifyMovies !== false;
           $('#mfPosterFallback').checked = cfg.UseRemotePosterFallback !== false;
+          $('#mfEpisodeImages').checked = cfg.UseRemoteEpisodeImages !== false;
+          $('#mfExcludeIntroSkipper').checked = cfg.ExcludeFromIntroSkipper !== false;
           $('#mfManifestUrl').value = cfg.UpdateManifestUrl || '';
           renderServers();
           renderOverrides();
@@ -698,6 +706,8 @@
         cfg.MassRemovalConfirmSyncs = num('#mfGuardSyncs', 3);
         cfg.AutoIdentifyMovies = $('#mfAutoIdentify').checked;
         cfg.UseRemotePosterFallback = $('#mfPosterFallback').checked;
+        cfg.UseRemoteEpisodeImages = $('#mfEpisodeImages').checked;
+        cfg.ExcludeFromIntroSkipper = $('#mfExcludeIntroSkipper').checked;
         cfg.UpdateManifestUrl = $('#mfManifestUrl').value.trim();
         saveConfig().then(function () { $('#mfSettingsMsg').textContent = t('saved'); });
       });
